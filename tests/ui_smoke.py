@@ -21,6 +21,11 @@ with TemporaryDirectory() as folder:
     assert "Cyberpunk Neon" in editor.scenes
     editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
     assert editor.current == neon
+    reopened = ui.Editor(app)
+    assert reopened.profiles.get_selected_item().get_string() == "Cyberpunk Neon"
+    assert reopened.current == neon
+    reopened.close()
+    assert not ui.CONFIG.exists()
     editor.profiles.set_selected(0)
     editor.hex.set_text("#010203")
     editor.effect.set_selected(1)
@@ -43,7 +48,7 @@ with TemporaryDirectory() as folder:
     editor.brightness.set_value(55)
     editor.store.emit("clicked")
     reopened = ui.Editor(app)
-    reopened.profiles.set_selected(list(reopened.scenes).index("My desk"))
+    assert reopened.profiles.get_selected_item().get_string() == "My desk"
     assert reopened.current == ui.Scene("#010203", 55, "Breathe", 37)
     reopened.close()
     editor.new_profile.emit("clicked")
@@ -75,7 +80,9 @@ with TemporaryDirectory() as folder:
     assert guide.state == ui.setup.current_state()
     guide.close()
     print("Setup guide, all seven status screens and live refresh passed")
+    editor.profiles.set_selected(list(editor.scenes).index("My desk"))
     editor.close()
+    # A deleted profile should fall back to the first available profile.
     ui.save(ui.CONFIG, {"Office": ui.Scene("#113355")})
     existing = ui.Editor(app)
     assert existing.current.color == "#113355"

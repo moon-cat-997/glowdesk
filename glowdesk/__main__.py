@@ -277,7 +277,14 @@ class Editor(Gtk.ApplicationWindow):
             self.message.set_text(f"Cannot read {CONFIG}. Repair the file to enable saving.")
 
         self.profiles.set_model(Gtk.StringList.new(list(self.scenes)))
-        self.profiles.connect("notify::selected", self.select_profile)
+        self.selection_path = CONFIG.with_name("selected-profile")
+        try:
+            previous = self.selection_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            previous = None
+        if previous in self.scenes:
+            self.profiles.set_selected(list(self.scenes).index(previous))
+        self.profiles.connect("notify::selected", self.selection_changed)
         self.guide_button = button("Keyboard setup", self.open_guide)
         header = box(
             label("Glowdesk", "title", True),
@@ -385,7 +392,17 @@ class Editor(Gtk.ApplicationWindow):
             self.stage.queue_draw()
         return True
 
-    def select_profile(self, *_):
+    def selection_changed(self, *_):
+        self.select_profile()
+        selected = self.profiles.get_selected_item()
+        if selected and not self.read_only:
+            try:
+                self.selection_path.parent.mkdir(parents=True, exist_ok=True)
+                self.selection_path.write_text(selected.get_string(), encoding="utf-8")
+            except OSError:
+                self.message.set_text("Could not remember this selection for next time.")
+
+    def select_profile(self):
         if not self.profiles.get_selected_item():
             return
         name = self.profiles.get_selected_item().get_string()

@@ -27,6 +27,8 @@ Open **Glowdesk** from your applications menu. You can remove the extracted fold
 
 Choose a starting profile and adjust its color, effect, brightness and speed. Click **New profile**, enter a unique name and choose **Create profile**. Your copy is selected automatically and stays in the searchable menu after restarting. The original stays unchanged.
 
+Glowdesk reopens the last selected profile without applying it to your devices. If that profile is missing, the first available profile opens instead.
+
 Use **Save profile** for later edits to the selected profile. To apply the preview to hardware, use **Save to device** or **Save to both** separately. Named customizations take precedence over built-ins.
 
 ### One-time keyboard setup
