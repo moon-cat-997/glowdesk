@@ -1,0 +1,35 @@
+"""Run with a GTK display. Never writes to USB or the user's profiles."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import cairo
+
+import glowdesk.__main__ as ui
+
+with TemporaryDirectory() as folder:
+    ui.CONFIG = Path(folder) / "profiles.json"
+    app = ui.Gtk.Application()
+    app.register(None)
+    ui.activate(app)
+    editor = app.get_active_window()
+    loop = ui.GLib.MainLoop()
+    ui.GLib.timeout_add(350, loop.quit)
+    loop.run()
+    assert editor.current == ui.Scene(), editor.current
+    editor.hex.set_text("#010203")
+    editor.effect.set_selected(1)
+    editor.brightness.set_value(40)
+    assert editor.current == ui.Scene("#010203", 40, "Breathe")
+    editor.profile.set_text("Testing")
+    editor.store.emit("clicked")
+    assert ui.load(ui.CONFIG)["Testing"] == editor.current
+    editor.hex.set_text("#X")
+    assert not editor.sync.get_sensitive() and not editor.store.get_sensitive()
+    editor.profiles.set_selected(0)
+    assert editor.current == ui.Scene()
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 760, 212)
+    ui.preview.draw(editor.stage, cairo.Context(surface), 760, 212, editor)
+    assert any(surface.get_data())
+    print("GTK controls, profile round trip and render passed")
+    editor.close()

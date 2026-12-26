@@ -1,0 +1,5 @@
+.build-qmk/
+__pycache__/
+*.bin
+.venv/
+.ruff_cache/

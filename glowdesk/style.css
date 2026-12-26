@@ -1,0 +1,15 @@
+window { background: #111217; color: #f4f3fa; font-family: "Cantarell", sans-serif; }
+.title { font-size: 25px; font-weight: 800; letter-spacing: -0.8px; }
+.meta { color: #b1b3c6; font-size: 13px; }
+.section { color: #f9a4cf; font-size: 11px; font-weight: 800; letter-spacing: 1.8px; }
+.card { background: #1c1d25; border: 1px solid #30313b; padding: 16px; border-radius: 16px; }
+.stage { background: #090a0e; border: 1px solid #292a34; border-radius: 18px; padding: 12px; }
+button, entry, dropdown { border-radius: 9px; }
+button, entry { background: #2a2b36; color: #f4f3fa; border: 1px solid #3b3c49; padding: 7px 12px; box-shadow: none; }
+button:hover { background: #3a3b48; }
+button:disabled { opacity: 0.55; }
+button.primary { background: #ffa3cf; color: #31142a; font-weight: bold; border: none; }
+button.primary:hover { background: #ffbfdf; }
+scale highlight { background-color: #ffa3cf; }
+scale trough { background-color: #393948; }
+scale slider { background: #fff3fa; }
