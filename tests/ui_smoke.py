@@ -32,4 +32,16 @@ with TemporaryDirectory() as folder:
     ui.preview.draw(editor.stage, cairo.Context(surface), 760, 212, editor)
     assert any(surface.get_data())
     print("GTK controls, profile round trip and render passed")
+    editor.guide_button.emit("clicked")
+    guide = editor.guide
+    assert guide.is_visible()
+    for state in ui.setup.State:
+        guide.show_state(state)
+        assert guide.heading.get_text() and all(step.get_text() for step in guide.steps)
+    guide.show_state(ui.setup.State.STOCK)
+    assert "Spacebar" in guide.steps[1].get_text()
+    guide.refresh()
+    assert guide.state == ui.setup.current_state()
+    guide.close()
+    print("Setup guide, all six status screens and live refresh passed")
     editor.close()

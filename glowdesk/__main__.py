@@ -5,7 +5,7 @@ from pathlib import Path
 
 import gi
 
-from . import devices, preview
+from . import devices, preview, setup
 from .lighting import Scene, load, save
 
 gi.require_version("Gtk", "4.0")
@@ -47,6 +47,66 @@ def slider():
     return scale
 
 
+class KeyboardGuide(Gtk.Window):
+    """A read-only help window. USB status follows reconnects while it is open."""
+
+    def __init__(self, parent):
+        super().__init__(
+            title="Keyboard setup",
+            transient_for=parent,
+            modal=True,
+            destroy_with_parent=True,
+            default_width=560,
+        )
+        self.state = None
+        self.heading = label("", "heading")
+        self.detail = self.paragraph()
+        self.section = label("", "heading")
+        self.steps = [self.paragraph() for _ in range(3)]
+        link = Gtk.LinkButton(uri=setup.GUIDE_URL, label="Official guide and recovery files")
+        content = box(
+            label("GMMK 2   /   96% ANSI", "section"),
+            box(self.heading, self.detail, vertical=True, css="card", spacing=6),
+            self.section,
+            *self.steps,
+            box(link, Gtk.Box(hexpand=True), button("Close", lambda _: self.close(), True)),
+            vertical=True,
+            spacing=16,
+        )
+        for side in ("top", "bottom", "start", "end"):
+            getattr(content, "set_margin_" + side)(22)
+        self.set_child(content)
+        self.refresh()
+        self.connect("map", self.start_monitor)
+        self.connect("unmap", self.stop_monitor)
+
+    @staticmethod
+    def paragraph():
+        return Gtk.Label(wrap=True, xalign=0, max_width_chars=60, selectable=True)
+
+    def start_monitor(self, *_):
+        self.monitor = GLib.timeout_add_seconds(1, self.refresh)
+
+    def stop_monitor(self, *_):
+        GLib.source_remove(self.monitor)
+
+    def refresh(self):
+        state = setup.current_state()
+        if self.state != state:
+            self.show_state(state)
+        return True
+
+    def show_state(self, state):
+        self.state = state
+        title, detail = setup.GUIDANCE[state]
+        self.heading.set_text(title)
+        self.detail.set_text(detail)
+        section, *steps = setup.instructions(state)
+        self.section.set_text(section)
+        for widget, text in zip(self.steps, steps, strict=True):
+            widget.set_text(text)
+
+
 class Editor(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Glowdesk", default_width=850)
@@ -67,7 +127,14 @@ class Editor(Gtk.ApplicationWindow):
             self.message.set_text(f"Cannot read {CONFIG}. Repair the file to enable saving.")
         self.profiles.set_model(Gtk.StringList.new(list(self.scenes)))
         self.profiles.connect("notify::selected", self.select_profile)
-        header = box(label("Glowdesk", "title", True), self.profiles, self.profile, self.store)
+        self.guide_button = button("Keyboard setup", self.open_guide)
+        header = box(
+            label("Glowdesk", "title", True),
+            self.guide_button,
+            self.profiles,
+            self.profile,
+            self.store,
+        )
         self.stage = Gtk.DrawingArea(content_height=202, hexpand=True)
         self.stage.set_draw_func(preview.draw, self)
         self.color = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
@@ -97,7 +164,7 @@ class Editor(Gtk.ApplicationWindow):
             status = label("Checking USB…")
             action = button(
                 "Save",
-                lambda btn, key=name: self.send([key], grant=btn.get_label() == "Grant access"),
+                lambda btn, key=name: self.device_action(key, btn),
             )
             self.actions[name] = (status, action)
             description = box(label(title, "heading", True), status, vertical=True, spacing=3)
@@ -131,6 +198,10 @@ class Editor(Gtk.ApplicationWindow):
         self.timer = GLib.timeout_add_seconds(2, self.refresh)
         self.animation = GLib.timeout_add(50, self.animate)
         self.connect("close-request", self.close_editor)
+
+    def open_guide(self, *_):
+        self.guide = KeyboardGuide(self)
+        self.guide.present()
 
     def close_editor(self, *_):
         if self.busy:
@@ -209,6 +280,11 @@ class Editor(Gtk.ApplicationWindow):
             state = device.status if device else "Disconnected"
             status.set_text(state)
             needs_access = state == "Needs USB access"
+            if name == "Keyboard" and (not device or not device.node):
+                action.set_label("Setup help")
+                action.set_sensitive(not self.busy)
+                ready = False
+                continue
             action.set_label("Grant access" if needs_access else "Save to device")
             action.set_sensitive(
                 not self.busy and (needs_access or (self.valid and state == "Ready"))
@@ -216,6 +292,12 @@ class Editor(Gtk.ApplicationWindow):
             ready &= state == "Ready"
         self.sync.set_sensitive(ready)
         return True
+
+    def device_action(self, name, control):
+        if control.get_label() == "Setup help":
+            self.open_guide()
+        else:
+            self.send([name], grant=control.get_label() == "Grant access")
 
     def send(self, names, grant=False):
         found = devices.discover()

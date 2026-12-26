@@ -17,6 +17,8 @@ Connect the Model O Wireless directly by USB cable, including through a hub (258
 
 ### Keyboard
 
+Open **Keyboard setup** in the header at any time, even with the keyboard unplugged. The guide reads USB status once per second. It covers the factory Spacebar + B reconnect sequence, temporary loss of typing, bootloader detection, access grants, recovery and normal operation. It never writes firmware. A generic WB32 bootloader cannot identify the exact board on its own.
+
 The factory firmware does not implement Glowdesk commands. The matching QMK target is [gmmk/gmmk2/p96/ansi](https://github.com/qmk/qmk_firmware/tree/6edd6171afbf32db7149817868f47aadf6259ebe/keyboards/gmmk/gmmk2/p96/ansi) (320F:504B, WB32F3G71). Verify the physical ANSI layout with horizontal Enter, model and controller revision before flashing. Obtain the appropriate stock recovery image first. Flashing replaces factory behavior and can erase profiles. Glowdesk does not flash devices.
 
 The custom keymap starts with hot pink on a fresh QMK configuration. It retains QMK's Fn layer including brightness on Fn + Up/Down, hue on Fn + Z/X and effects on Fn + Left/Right. **Fn + Esc enters the bootloader.** Stock CORE shortcuts and profiles do not transfer.
