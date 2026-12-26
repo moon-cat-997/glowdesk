@@ -39,6 +39,27 @@ def button(text, handler, primary=False):
     return control
 
 
+def profile_dropdown():
+    # GTK needs an explicit expression to filter the string model.
+    builder = Gtk.Builder.new_from_string(
+        """
+        <interface>
+          <object class="GtkDropDown" id="profiles">
+            <property name="enable-search">true</property>
+            <property name="expression">
+              <lookup name="string" type="GtkStringObject"/>
+            </property>
+          </object>
+        </interface>
+    """,
+        -1,
+    )
+    dropdown = builder.get_object("profiles")
+    if hasattr(dropdown, "set_search_match_mode"):
+        dropdown.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+    return dropdown
+
+
 def slider():
     scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
     scale.set_hexpand(True)
@@ -266,7 +287,7 @@ class Editor(Gtk.ApplicationWindow):
         self.message.set_wrap(True)
         self.read_only = False
         self.new_profile = button("New profile", self.open_creator, True)
-        self.profiles = Gtk.DropDown()
+        self.profiles = profile_dropdown()
         self.store = button("Save profile", self.store_profile)
         try:
             self.scenes = library(CONFIG)
@@ -307,7 +328,6 @@ class Editor(Gtk.ApplicationWindow):
         self.hint = label("", expand=True)
         self.hint.set_wrap(True)
         self.hint.set_max_width_chars(38)
-        self.profiles.set_enable_search(True)
         self.brightness, self.speed = slider(), slider()
         self.color.connect("notify::rgba", self.pick)
         self.hex.connect("changed", self.update)
@@ -364,7 +384,7 @@ class Editor(Gtk.ApplicationWindow):
         self.set_child(layout)
         self.select_profile()
         if not self.read_only:
-            self.message.set_text(source)
+            self.message.set_text(source if live is not None else self.preview_message(source))
         self.refresh()
         self.timer = GLib.timeout_add_seconds(2, self.refresh)
         self.animation = GLib.timeout_add(50, self.animate)
@@ -441,6 +461,15 @@ class Editor(Gtk.ApplicationWindow):
         if self.hex.get_text().upper() != value:
             self.hex.set_text(value)
 
+    def preview_message(self, fallback="Preview only. Save to a device to change its lighting."):
+        keyboard = self.applied.get("Keyboard")
+        if keyboard and keyboard == self.applied.get("Mouse"):
+            name, scene = keyboard
+            if scene == self.current:
+                return f"Matches “{name}”, last applied to both devices."
+            return f"Both devices last used “{name}”. Click Save to both to apply this preview."
+        return fallback
+
     def update(self, *_):
         try:
             self.current = Scene(
@@ -464,7 +493,7 @@ class Editor(Gtk.ApplicationWindow):
             self.hex.set_sensitive(not effect.automatic)
             self.stage.queue_draw()
             if not self.busy and not self.read_only:
-                self.message.set_text("Preview only. Save to a device to change its lighting.")
+                self.message.set_text(self.preview_message())
         self.refresh()
 
     def refresh(self):

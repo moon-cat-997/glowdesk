@@ -8,6 +8,33 @@ import cairo
 
 import glowdesk.__main__ as ui
 
+
+def descendants(widget):
+    yield widget
+    child = widget.get_first_child()
+    while child:
+        yield from descendants(child)
+        child = child.get_next_sibling()
+
+
+def check_search(dropdown, names):
+    dropdown.activate()
+    entry = next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.SearchEntry))
+    view = next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.ListView))
+    for query, expected in (
+        ("nEoN", ["Cyberpunk Neon"]),
+        ("dust", ["Diamond dust"]),
+        ("missing123", []),
+        ("", names),
+    ):
+        entry.set_text(query)
+        loop = ui.GLib.MainLoop()
+        ui.GLib.timeout_add(300, loop.quit)
+        loop.run()
+        assert [item.get_string() for item in view.get_model()] == expected, query
+    next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.Popover)).popdown()
+
+
 with TemporaryDirectory() as folder:
     reads = patch.object(ui.devices, "read_keyboard", return_value=None, create=True)
     reads.start()
@@ -19,6 +46,7 @@ with TemporaryDirectory() as folder:
     loop = ui.GLib.MainLoop()
     ui.GLib.timeout_add(350, loop.quit)
     loop.run()
+    check_search(editor.profiles, list(editor.scenes))
     assert editor.current == ui.Scene(), editor.current
     neon = ui.Scene("#FF00A8", 85)
     assert "Cyberpunk Neon" in editor.scenes
@@ -51,6 +79,7 @@ with TemporaryDirectory() as folder:
     editor.brightness.set_value(55)
     editor.store.emit("clicked")
     editor.profiles.set_selected(1)
+    assert "My desk" in editor.message.get_text()
     editor.finish("Failed", [], "Ice", editor.current)
     reopened = ui.Editor(app)
     assert reopened.current == custom
