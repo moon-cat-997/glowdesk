@@ -2,12 +2,15 @@
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import cairo
 
 import glowdesk.__main__ as ui
 
 with TemporaryDirectory() as folder:
+    reads = patch.object(ui.devices, "read_keyboard", return_value=None, create=True)
+    reads.start()
     ui.CONFIG = Path(folder) / "profiles.json"
     app = ui.Gtk.Application()
     app.register(None)
@@ -22,8 +25,7 @@ with TemporaryDirectory() as folder:
     editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
     assert editor.current == neon
     reopened = ui.Editor(app)
-    assert reopened.profiles.get_selected_item().get_string() == "Cyberpunk Neon"
-    assert reopened.current == neon
+    assert reopened.current == ui.Scene()
     reopened.close()
     assert not ui.CONFIG.exists()
     editor.profiles.set_selected(0)
@@ -45,11 +47,14 @@ with TemporaryDirectory() as folder:
     assert editor.profiles.get_selected_item().get_string() == "My desk"
     assert ui.library(ui.CONFIG)["My desk"] == editor.current == custom
     assert ui.library(ui.CONFIG)["Hot pink"] == ui.Scene()
+    editor.finish("Saved", ["Keyboard", "Mouse"], "My desk", custom)
     editor.brightness.set_value(55)
     editor.store.emit("clicked")
+    editor.profiles.set_selected(1)
+    editor.finish("Failed", [], "Ice", editor.current)
     reopened = ui.Editor(app)
-    assert reopened.profiles.get_selected_item().get_string() == "My desk"
-    assert reopened.current == ui.Scene("#010203", 55, "Breathe", 37)
+    assert reopened.current == custom
+    assert ui.library(ui.CONFIG)["My desk"].brightness == 55
     reopened.close()
     editor.new_profile.emit("clicked")
     editor.creator.name.set_text("Cancelled")
@@ -82,7 +87,8 @@ with TemporaryDirectory() as folder:
     print("Setup guide, all seven status screens and live refresh passed")
     editor.profiles.set_selected(list(editor.scenes).index("My desk"))
     editor.close()
-    # A deleted profile should fall back to the first available profile.
+    ui.CONFIG.with_name("applied.json").unlink()
+    # No device history should fall back to the first available profile.
     ui.save(ui.CONFIG, {"Office": ui.Scene("#113355")})
     existing = ui.Editor(app)
     assert existing.current.color == "#113355"

@@ -99,8 +99,12 @@ def load(path: Path):
 
 
 def save(path: Path, scenes):
+    write_json(path, {name: asdict(scene) for name, scene in scenes.items()})
+
+
+def write_json(path, values):
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.dumps({name: asdict(scene) for name, scene in scenes.items()}, indent=2)
+    data = json.dumps(values, indent=2)
     with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
         tmp.write(data)
     os.replace(tmp.name, path)

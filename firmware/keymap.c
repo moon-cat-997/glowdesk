@@ -48,26 +48,41 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 #include "raw_hid.h"
 #include <string.h>
 
-// One explicit save per GLW1 command. No keyboard input is exposed here.
+// Index zero represents a QMK mode outside the Glowdesk effect library.
+static const uint8_t effects[] = {
+    0,
+    [1] = RGB_MATRIX_SOLID_COLOR,
+    [2] = RGB_MATRIX_BREATHING,
+    [3] = RGB_MATRIX_CYCLE_LEFT_RIGHT,
+    [4] = RGB_MATRIX_CYCLE_ALL,
+    [5] = RGB_MATRIX_CYCLE_SPIRAL,
+    [6] = RGB_MATRIX_SOLID_MULTISPLASH,
+    [7] = RGB_MATRIX_CUSTOM_AURORA,
+    [8] = RGB_MATRIX_CUSTOM_EMBERS,
+    [9] = RGB_MATRIX_CUSTOM_SONAR,
+    [10] = RGB_MATRIX_CUSTOM_STARFIELD,
+    [11] = RGB_MATRIX_CUSTOM_TIDELINE,
+};
+
 void raw_hid_receive(uint8_t *data, uint8_t length) {
-    if (length != 32 || memcmp(data, "GLW1", 4) != 0) {
+    if (length != 32) return;
+
+    // Only return lighting parameters and the caller's nonce. Never write EEPROM here.
+    if (memcmp(data, "GLQ1", 4) == 0) {
+        memcpy(data, "GLR1", 4);
+        data[4] = 0;
+        for (uint8_t i = 1; i < sizeof(effects); ++i) {
+            if (effects[i] == rgb_matrix_get_mode()) data[4] = i;
+        }
+        data[5] = rgb_matrix_get_hue();
+        data[6] = rgb_matrix_get_sat();
+        data[7] = rgb_matrix_is_enabled() ? rgb_matrix_get_val() : 0;
+        data[8] = rgb_matrix_get_speed();
+        raw_hid_send(data, length);
         return;
     }
-    uint8_t effect;
-    switch (data[4]) {
-        case 1: effect = RGB_MATRIX_SOLID_COLOR; break;
-        case 2: effect = RGB_MATRIX_BREATHING; break;
-        case 3: effect = RGB_MATRIX_CYCLE_LEFT_RIGHT; break;
-        case 4: effect = RGB_MATRIX_CYCLE_ALL; break;
-        case 5: effect = RGB_MATRIX_CYCLE_SPIRAL; break;
-        case 6: effect = RGB_MATRIX_SOLID_MULTISPLASH; break;
-        case 7: effect = RGB_MATRIX_CUSTOM_AURORA; break;
-        case 8: effect = RGB_MATRIX_CUSTOM_EMBERS; break;
-        case 9: effect = RGB_MATRIX_CUSTOM_SONAR; break;
-        case 10: effect = RGB_MATRIX_CUSTOM_STARFIELD; break;
-        case 11: effect = RGB_MATRIX_CUSTOM_TIDELINE; break;
-        default: return;
-    }
+    if (memcmp(data, "GLW1", 4) != 0 || !data[4] || data[4] >= sizeof(effects)) return;
+    uint8_t effect = effects[data[4]];
     rgb_matrix_enable_noeeprom();
     rgb_matrix_mode_noeeprom(effect);
     rgb_matrix_set_speed_noeeprom(data[8]);

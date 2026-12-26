@@ -5,12 +5,12 @@ from pathlib import Path
 
 import gi
 
-from . import devices, preview, setup, update
+from . import active, devices, preview, setup, update
 from .lighting import EFFECTS, Scene, library, save
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 CONFIG = Path(GLib.get_user_config_dir()) / "glowdesk" / "profiles.json"
 
@@ -276,15 +276,20 @@ class Editor(Gtk.ApplicationWindow):
             self.read_only = True
             self.message.set_text(f"Cannot read {CONFIG}. Repair the file to enable saving.")
 
-        self.profiles.set_model(Gtk.StringList.new(list(self.scenes)))
-        self.selection_path = CONFIG.with_name("selected-profile")
-        try:
-            previous = self.selection_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            previous = None
-        if previous in self.scenes:
-            self.profiles.set_selected(list(self.scenes).index(previous))
-        self.profiles.connect("notify::selected", self.selection_changed)
+        self.applied_path = CONFIG.with_name("applied.json")
+        self.applied = active.load_applied(self.applied_path)
+        found = devices.discover()
+        live = devices.read_keyboard(found.get("Keyboard"))
+        name, snapshot, source = active.resolve(self.scenes, self.applied, found, live)
+        self.snapshot = None
+        names = list(self.scenes)
+        if snapshot and self.scenes.get(name) != snapshot:
+            self.snapshot = snapshot
+            names.insert(0, "Device settings")
+        self.profiles.set_model(Gtk.StringList.new(names))
+        if snapshot and not self.snapshot:
+            self.profiles.set_selected(names.index(name))
+        self.profiles.connect("notify::selected", self.select_profile)
         self.guide_button = button("Keyboard setup", self.open_guide)
         header = box(
             label("Glowdesk", "title", True),
@@ -358,6 +363,8 @@ class Editor(Gtk.ApplicationWindow):
             getattr(layout, "set_margin_" + side)(24)
         self.set_child(layout)
         self.select_profile()
+        if not self.read_only:
+            self.message.set_text(source)
         self.refresh()
         self.timer = GLib.timeout_add_seconds(2, self.refresh)
         self.animation = GLib.timeout_add(50, self.animate)
@@ -370,7 +377,7 @@ class Editor(Gtk.ApplicationWindow):
                 "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
                 "2. Pick a preset or enter a hex color. Speed increases to the right. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
                 "3. New profile saves the current preview under a unique name. Save profile updates the selected profile. Grant access authorizes one lighting interface until unplugged. Save to device changes hardware. Save to both writes each separately.\n\n"
-                "4. The devices run independently. Effects may drift apart. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
+                "4. Startup uses live keyboard settings when available, otherwise the last successful device save. Previewing a profile does not activate it. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
         )
@@ -392,21 +399,15 @@ class Editor(Gtk.ApplicationWindow):
             self.stage.queue_draw()
         return True
 
-    def selection_changed(self, *_):
-        self.select_profile()
-        selected = self.profiles.get_selected_item()
-        if selected and not self.read_only:
-            try:
-                self.selection_path.parent.mkdir(parents=True, exist_ok=True)
-                self.selection_path.write_text(selected.get_string(), encoding="utf-8")
-            except OSError:
-                self.message.set_text("Could not remember this selection for next time.")
-
-    def select_profile(self):
+    def select_profile(self, *_):
         if not self.profiles.get_selected_item():
             return
         name = self.profiles.get_selected_item().get_string()
-        scene = self.scenes[name]
+        scene = (
+            self.snapshot
+            if self.snapshot and self.profiles.get_selected() == 0
+            else self.scenes[name]
+        )
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
@@ -471,11 +472,19 @@ class Editor(Gtk.ApplicationWindow):
         ready = self.valid and not self.busy
         can_save = self.valid and not self.busy and not self.read_only
         self.new_profile.set_sensitive(can_save)
-        self.store.set_sensitive(can_save)
+        self.store.set_sensitive(
+            can_save and not (self.snapshot and self.profiles.get_selected() == 0)
+        )
         for name, (status, action) in self.actions.items():
             device = found.get(name)
             state = device.status if device else "Disconnected"
-            status.set_text(state)
+            if name in self.applied:
+                status.set_text(f"{state} · {self.applied[name][0]}")
+                status.set_tooltip_text("Last successfully applied by Glowdesk")
+                status.set_max_width_chars(29)
+                status.set_ellipsize(Pango.EllipsizeMode.END)
+            else:
+                status.set_text(state)
             needs_access = state == "Needs USB access"
             if device and not device.supports(self.current) and device.node:
                 status.set_text("Needs firmware v2")
@@ -516,10 +525,13 @@ class Editor(Gtk.ApplicationWindow):
             "Waiting for device access…" if targets[0].status != "Ready" else "Saving…"
         )
         threading.Thread(
-            target=self.transfer, args=(targets, self.current, grant), daemon=True
+            target=self.transfer,
+            args=(targets, self.current, grant, self.profiles.get_selected_item().get_string()),
+            daemon=True,
         ).start()
 
-    def transfer(self, targets, scene, grant):
+    def transfer(self, targets, scene, grant, name):
+        successful = []
         results = []
         for device in targets:
             try:
@@ -540,11 +552,17 @@ class Editor(Gtk.ApplicationWindow):
                     results.append("Access granted until unplugged. Click Save to device.")
                 else:
                     results.append(devices.apply(device, scene))
+                    successful.append(device.name)
             except (OSError, subprocess.SubprocessError) as error:
                 results.append(f"{device.name} — {error}")
-        GLib.idle_add(self.finish, " ".join(results))
+        GLib.idle_add(self.finish, " ".join(results), successful, name, scene)
 
-    def finish(self, message):
+    def finish(self, message, successful, name, scene):
+        if successful:
+            try:
+                active.remember(self.applied_path, self.applied, successful, name, scene)
+            except OSError:
+                message += " Could not record applied settings on this laptop."
         self.busy = False
         self.get_child().set_sensitive(True)
         self.message.set_text(message)

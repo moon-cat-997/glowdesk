@@ -6,6 +6,7 @@ import os
 import secrets
 import select
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -107,11 +108,10 @@ def mouse_reports(scene: Scene):
     ]
 
 
-def apply(device: Device, scene: Scene):
+@contextmanager
+def lighting_interface(device):
     if device.node is None or discover().get(device.name) != device:
         raise OSError("Device changed. Reconnect and try again.")
-    if not device.supports(scene):
-        raise OSError("Update the keyboard from Setup for this effect.")
     with device.node.open("r+b", buffering=0) as handle:
         fd = handle.fileno()
         # Recheck the open descriptor to avoid sending to a reused hidraw number.
@@ -125,6 +125,31 @@ def apply(device: Device, scene: Scene):
         fcntl.ioctl(fd, 0x90044802, descriptor)  # HIDIOCGRDESC
         if identify(usb_id, descriptor[4:]) != device.name:
             raise OSError("Unexpected USB interface.")
+        yield fd
+
+
+def read_keyboard(device):
+    """Ask only a verified Glowdesk v2 endpoint. Original v2 ignores GLQ1."""
+    if not device or device.name != "Keyboard" or not device.extended or device.status != "Ready":
+        return None
+    try:
+        with lighting_interface(device) as fd:
+            nonce = secrets.token_bytes(23)
+            if os.write(fd, b"\0GLQ1" + bytes(5) + nonce) != 33:
+                return None
+            if select.select([fd], [], [], 0.15)[0]:
+                reply = os.read(fd, 32)
+                if reply[:4] == b"GLR1" and reply[9:] == nonce:
+                    return reply[4:9]
+    except OSError:
+        pass
+    return None
+
+
+def apply(device: Device, scene: Scene):
+    if not device.supports(scene):
+        raise OSError("Update the keyboard from Setup for this effect.")
+    with lighting_interface(device) as fd:
         if device.name == "Mouse":
             for report in mouse_reports(scene):
                 time.sleep(0.05)
