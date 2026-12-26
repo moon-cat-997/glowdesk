@@ -125,6 +125,7 @@ class Editor(Gtk.ApplicationWindow):
             self.store.set_sensitive(False)
             self.read_only = True
             self.message.set_text(f"Cannot read {CONFIG}. Repair the file to enable saving.")
+        self.scenes.setdefault("Cyberpunk Neon", Scene("#FF00A8", 85))
         self.profiles.set_model(Gtk.StringList.new(list(self.scenes)))
         self.profiles.connect("notify::selected", self.select_profile)
         self.guide_button = button("Keyboard setup", self.open_guide)

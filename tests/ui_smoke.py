@@ -17,6 +17,11 @@ with TemporaryDirectory() as folder:
     ui.GLib.timeout_add(350, loop.quit)
     loop.run()
     assert editor.current == ui.Scene(), editor.current
+    neon = ui.Scene("#FF00A8", 85)
+    assert "Cyberpunk Neon" in editor.scenes
+    editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
+    assert editor.current == neon
+    editor.profiles.set_selected(0)
     editor.hex.set_text("#010203")
     editor.effect.set_selected(1)
     editor.brightness.set_value(40)
@@ -45,3 +50,12 @@ with TemporaryDirectory() as folder:
     guide.close()
     print("Setup guide, all six status screens and live refresh passed")
     editor.close()
+    ui.save(ui.CONFIG, {"Office": ui.Scene("#113355")})
+    existing = ui.Editor(app)
+    assert existing.current.color == "#113355"
+    assert existing.scenes["Cyberpunk Neon"] == neon
+    existing.close()
+    ui.save(ui.CONFIG, {"Cyberpunk Neon": ui.Scene("#00CCFF")})
+    customized = ui.Editor(app)
+    assert customized.current.color == "#00CCFF"
+    customized.close()
