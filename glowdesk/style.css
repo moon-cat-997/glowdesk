@@ -1,5 +1,4 @@
 window { background: #111217; color: #f4f3fa; font-family: "Cantarell", sans-serif; }
-.title { font-size: 25px; font-weight: 800; letter-spacing: -0.8px; }
 .meta { color: #b1b3c6; font-size: 13px; }
 .section { color: #f9a4cf; font-size: 11px; font-weight: 800; letter-spacing: 1.8px; }
 .card { background: #1c1d25; border: 1px solid #30313b; padding: 16px; border-radius: 16px; }
@@ -17,6 +16,19 @@ scale slider { background: #fff3fa; }
 .profile-name { color: #f4f3fa; }
 .selected-badge, .keyboard-badge, .mouse-badge { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 6px; }
 .selected-badge { color: #ffb3d9; background: #51253d; }
-.keyboard-badge { color: #91e3ff; background: #143c4e; }
-.mouse-badge { color: #b6f4cd; background: #204337; }
+.keyboard-badge, button.apply-keyboard { color: #91e3ff; background: #143c4e; }
+.mouse-badge, button.apply-mouse { color: #b6f4cd; background: #204337; }
+button.apply-keyboard { border-color: #28637b; }
+button.apply-keyboard:hover:not(:disabled) { background: #1d5268; }
+button.apply-keyboard:active:not(:disabled) { background: #103344; }
+button.apply-mouse { border-color: #376953; }
+button.apply-mouse:hover:not(:disabled) { background: #2b5948; }
+button.apply-mouse:active:not(:disabled) { background: #19372d; }
+.profile-picker > button { min-width: 166px; font-weight: 700; }
+button.duplicate { background: #432438; color: #ffb3d9; border-color: #73405c; }
+button.duplicate:hover { background: #592e47; }
+button.delete-profile { background: transparent; color: #ffacaf; border-color: transparent; }
+button.delete-profile:hover { background: #51252f; }
+button.setup { background: transparent; border-color: transparent; color: #c7c9db; }
+button.setup:hover { background: #2a2b36; color: #f4f3fa; }
 button.help-button { font-weight: 800; border-radius: 50%; min-width: 36px; padding: 0; }

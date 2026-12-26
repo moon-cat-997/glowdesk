@@ -86,6 +86,14 @@ with TemporaryDirectory() as folder:
     assert "Mouse" in badges("Ice") and "Keyboard" not in badges("Ice")
     assert "Selected" in badges("Diamond dust")
     assert editor.sync.get_label() == "Apply to both"
+    for name, (_, action) in editor.actions.items():
+        assert action.has_css_class(f"apply-{name.lower()}")
+    assert not editor.delete.get_visible()
+    with patch.object(ui.Gtk, "AlertDialog") as alert:
+        editor.delete.emit("clicked")
+        alert.assert_not_called()
+    assert not editor.store.get_visible()
+    assert editor.new_profile.get_label() == "Duplicate"
     assert editor.help_button.get_label() == "?"
     assert not editor.controls.get_sensitive()
     next(w for w in descendants(editor.profiles) if isinstance(w, ui.Gtk.Popover)).popdown()
@@ -101,6 +109,7 @@ with TemporaryDirectory() as folder:
     editor.creator.name.set_text("Neon copy")
     editor.creator.create.emit("clicked")
     assert editor.current == neon and editor.brightness.is_sensitive()
+    assert editor.store.get_visible() and editor.store.get_sensitive()
     assert editor.profiles.get_selected_item().get_string() == "Neon copy"
     editor.hex.set_text("#010203")
     editor.effect.set_selected(1)
@@ -160,6 +169,27 @@ with TemporaryDirectory() as folder:
     guide.close()
     print("Setup guide, all seven status screens and live refresh passed")
     editor.profiles.set_selected(list(editor.scenes).index("My desk"))
+    assert editor.delete.get_visible()
+    with patch.object(ui.Gtk, "AlertDialog") as alert:
+        dialog = alert.return_value
+        editor.delete.emit("clicked")
+        assert "My desk" in alert.call_args.kwargs["message"]
+        respond = dialog.choose.call_args.args[2]
+        dialog.choose_finish.return_value = 0
+        respond(dialog, None)
+        assert "My desk" in ui.library(ui.CONFIG)
+        dialog.choose_finish.return_value = 1
+        with patch.object(ui, "save", side_effect=OSError("disk full")):
+            respond(dialog, None)
+        assert "My desk" in editor.scenes and "disk full" in editor.message.get_text()
+        respond(dialog, None)
+    assert "My desk" not in ui.library(ui.CONFIG)
+    assert "My desk" not in [item.get_string() for item in editor.profiles.get_model()]
+    assert editor.applied["Mouse"] == ("My desk", custom)
+    assert editor.profiles.get_selected_item().get_string() in editor.scenes
+    editor.persist("W" * 36)
+    header = editor.profiles.get_parent()
+    assert header.measure(ui.Gtk.Orientation.HORIZONTAL, -1).minimum <= 850 - 48
     editor.close()
     ui.CONFIG.with_name("applied.json").unlink()
     # No device history should fall back to the first available profile.

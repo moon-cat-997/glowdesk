@@ -57,6 +57,18 @@ def profile_dropdown():
     dropdown = builder.get_object("profiles")
     if hasattr(dropdown, "set_search_match_mode"):
         dropdown.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+
+    def bind_selection(_, item):
+        name = item.get_item().get_string()
+        title = label(name, "profile-name", True)
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_max_width_chars(22)
+        title.set_tooltip_text(name)
+        item.set_child(title)
+
+    selection = Gtk.SignalListItemFactory()
+    selection.connect("bind", bind_selection)
+    dropdown.set_factory(selection)
     return dropdown
 
 
@@ -330,9 +342,14 @@ class Editor(Gtk.ApplicationWindow):
         self.message = label("Preview only. Apply to a device to change its lighting.")
         self.message.set_wrap(True)
         self.read_only = False
-        self.new_profile = button("New from selected", self.open_creator, True)
+        self.new_profile = button("Duplicate", self.open_creator)
+        self.new_profile.add_css_class("duplicate")
+        self.new_profile.set_tooltip_text("Create an editable copy of the current lighting")
         self.profiles = profile_dropdown()
-        self.store = button("Save profile", self.store_profile)
+        self.store = button("Save profile", self.store_profile, True)
+        self.delete = button("Delete", self.confirm_delete)
+        self.delete.add_css_class("delete-profile")
+        self.delete.set_tooltip_text("Delete the selected profile from this computer")
         try:
             self.scenes = library(CONFIG)
         except (ValueError, OSError):
@@ -365,13 +382,20 @@ class Editor(Gtk.ApplicationWindow):
         self.help_button = button("?", self.help)
         self.help_button.set_tooltip_text("Help")
         self.help_button.add_css_class("help-button")
+        self.profiles.add_css_class("profile-picker")
+        self.profiles.set_tooltip_text("Search and select a profile to preview")
+        self.guide_button.add_css_class("setup")
+        spacer = Gtk.Box(hexpand=True)
         header = box(
-            label("Glowdesk", "title", True),
-            self.guide_button,
-            self.help_button,
+            label("PROFILE", "section"),
             self.profiles,
             self.new_profile,
             self.store,
+            self.delete,
+            spacer,
+            self.guide_button,
+            self.help_button,
+            spacing=8,
         )
         self.profile_type = label("")
         self.stage = Gtk.DrawingArea(content_height=202, hexpand=True)
@@ -410,6 +434,7 @@ class Editor(Gtk.ApplicationWindow):
                 "Apply",
                 lambda btn, key=name: self.device_action(key, btn),
             )
+            action.add_css_class(f"apply-{name.lower()}")
             self.actions[name] = (status, action)
             description = box(label(title, "heading", True), status, vertical=True, spacing=3)
             card = box(description, action, css="card")
@@ -451,7 +476,7 @@ class Editor(Gtk.ApplicationWindow):
             detail=(
                 "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
                 "2. Search by any part of a profile name. Selected marks the preview. Keyboard and Mouse show the last applied profiles separately. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
-                "3. Built-in profiles are locked. New from selected creates an editable copy. Save profile keeps changes on your computer. Apply to keyboard, Apply to mouse or Apply to both changes lighting.\n\n"
+                "3. Built-in profiles are locked. Duplicate creates an editable copy. Save profile keeps changes on your computer. Apply to keyboard, Apply to mouse or Apply to both changes lighting.\n\n"
                 "4. Startup uses live keyboard settings when available, otherwise the last successful device save. Previewing a profile does not activate it. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
@@ -493,10 +518,10 @@ class Editor(Gtk.ApplicationWindow):
             if locked
             else "Custom profile"
         )
+        self.delete.set_visible(not locked)
+        self.store.set_visible(not locked)
         self.controls.set_sensitive(not locked)
-        self.controls.set_tooltip_text(
-            "Choose New from selected to edit a copy." if locked else None
-        )
+        self.controls.set_tooltip_text("Choose Duplicate to edit a copy." if locked else None)
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
@@ -515,9 +540,50 @@ class Editor(Gtk.ApplicationWindow):
         except OSError as error:
             self.message.set_text(str(error))
 
+    def confirm_delete(self, *_):
+        if not self.delete.get_sensitive():
+            return
+        name = self.profiles.get_selected_item().get_string()
+        dialog = Gtk.AlertDialog(
+            message=f"Delete “{name}”?",
+            detail="This permanently removes the profile and any unsaved edits from this computer. Device lighting stays unchanged.",
+            buttons=["Cancel", "Delete profile"],
+            cancel_button=0,
+            default_button=0,
+        )
+
+        def respond(dialog, result):
+            try:
+                if dialog.choose_finish(result) == 1:
+                    self.delete_profile(name)
+            except GLib.Error:
+                return
+            except OSError as error:
+                self.message.set_text(f"Could not delete “{name}”. {error}")
+
+        dialog.choose(self, None, respond)
+
+    def delete_profile(self, name):
+        if (
+            name in PRESETS
+            or not self.delete.get_sensitive()
+            or self.profiles.get_selected_item().get_string() != name
+        ):
+            return
+        remaining = self.scenes.copy()
+        del remaining[name]
+        save(CONFIG, remaining)
+        del self.scenes[name]
+        model = self.profiles.get_model()
+        index = self.profiles.get_selected()
+        model.remove(index)
+        self.profiles.set_selected(min(index, model.get_n_items() - 1))
+        self.select_profile()
+        self.message.set_text(f"Deleted “{name}”. Device lighting is unchanged.")
+
     def persist(self, name):
         if name in PRESETS or self.read_only:
-            raise PermissionError("This profile is read-only. Choose New from selected.")
+            raise PermissionError("This profile is read-only. Choose Duplicate.")
         scenes = {**self.scenes, name: self.current}
         save(CONFIG, scenes)
         new = name not in self.scenes
@@ -574,6 +640,9 @@ class Editor(Gtk.ApplicationWindow):
         ready = self.valid and not self.busy
         can_save = self.valid and not self.busy and not self.read_only
         self.new_profile.set_sensitive(can_save)
+        self.delete.set_sensitive(
+            not self.busy and not self.read_only and self.controls.get_sensitive()
+        )
         self.store.set_sensitive(can_save and self.controls.get_sensitive())
         self.store.set_tooltip_text(
             None if self.controls.get_sensitive() else "Copy this profile to edit it."
