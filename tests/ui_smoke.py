@@ -39,6 +39,86 @@ def check_search(dropdown, names):
     next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.Popover)).popdown()
 
 
+def answer(alert, choice):
+    dialog = alert.return_value
+    dialog.choose_finish.return_value = choice
+    dialog.choose.call_args.args[2](dialog, None)
+
+
+def wait_for_transfer(editor):
+    deadline = monotonic() + 3
+    while editor.busy:
+        assert monotonic() < deadline
+        ui.GLib.MainContext.default().iteration(False)
+
+
+def check_drafts(editor):
+    editor.brightness.set_value(32)
+    draft = ui.Scene("#FF00A8", 32)
+    assert editor.current == draft
+    with patch.object(ui.Gtk, "AlertDialog") as alert:
+        editor.profiles.set_selected(0)
+        answer(alert, 0)
+        assert editor.current == draft
+        assert editor.profiles.get_selected_item().get_string() == "Cyberpunk Neon"
+        editor.profiles.set_selected(0)
+        answer(alert, 1)
+        assert editor.current == ui.Scene()
+        editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
+        assert editor.current == ui.Scene("#FF00A8", 85)
+        editor.brightness.set_value(32)
+        devices = {
+            key: ui.devices.Device(key, ui.CONFIG.parent, True) for key in ("Keyboard", "Mouse")
+        }
+        with (
+            patch.object(ui.devices, "discover", return_value=devices),
+            patch.object(ui.devices, "apply", return_value="OK") as apply,
+        ):
+            editor.refresh()
+            editor.sync.emit("clicked")
+            answer(alert, 0)
+            assert not editor.busy and not apply.called
+            editor.sync.emit("clicked")
+            answer(alert, 1)
+            wait_for_transfer(editor)
+            assert [call.args for call in apply.call_args_list] == [
+                (devices["Keyboard"], draft),
+                (devices["Mouse"], draft),
+            ]
+            assert not ui.CONFIG.exists()
+            assert editor.applied["Keyboard"] == ("Device settings", draft)
+            apply.reset_mock()
+            editor.actions["Mouse"][1].emit("clicked")
+            answer(alert, 2)
+            assert not editor.busy and not apply.called
+            editor.creator.name.set_text("My draft")
+            with patch.object(ui, "save", side_effect=OSError("disk full")):
+                editor.creator.create.emit("clicked")
+            assert not editor.busy and not apply.called
+            editor.creator.create.emit("clicked")
+            wait_for_transfer(editor)
+            apply.assert_called_once_with(devices["Mouse"], draft)
+            assert editor.applied["Mouse"] == ("My draft", draft)
+        assert ui.library(ui.CONFIG)["My draft"] == draft
+        assert ui.library(ui.CONFIG)["Cyberpunk Neon"].brightness == 85
+        editor.brightness.set_value(50)
+        editor.rename.emit("clicked")
+        editor.creator.name.set_text("ICE")
+        assert not editor.creator.create.get_sensitive()
+        editor.creator.name.set_text("New name")
+        editor.creator.create.emit("clicked")
+        assert editor.current.brightness == 50
+        assert ui.library(ui.CONFIG)["New name"] == draft
+        assert "My draft" not in ui.library(ui.CONFIG)
+        assert ui.active.load_applied(editor.applied_path)["Mouse"] == ("New name", draft)
+        editor.profiles.set_selected(0)
+        editor.brightness.set_value(33)
+        editor.new_profile.emit("clicked")
+        editor.creator.name.set_text("Edited copy")
+        editor.creator.create.emit("clicked")
+        assert editor.current.brightness == ui.library(ui.CONFIG)["Edited copy"].brightness == 33
+
+
 with TemporaryDirectory() as folder:
     reads = patch.object(ui.devices, "read_keyboard", return_value=None, create=True)
     reads.start()
@@ -57,15 +137,16 @@ with TemporaryDirectory() as folder:
     editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
     assert editor.current == neon
     assert not editor.store.get_sensitive()
-    assert not editor.brightness.is_sensitive()
-    assert not editor.hex.is_sensitive()
-    assert not editor.effect.is_sensitive()
+    assert editor.brightness.is_sensitive()
+    assert editor.hex.is_sensitive()
+    assert editor.effect.is_sensitive()
     editor.store_profile()
     assert not ui.CONFIG.exists()
     reopened = ui.Editor(app)
     assert reopened.current == ui.Scene()
     reopened.close()
     assert not ui.CONFIG.exists()
+    check_drafts(editor)
     editor.finish("OK", ["Keyboard"], "Cyberpunk Neon", neon)
     editor.finish("OK", ["Mouse"], "Ice", ui.Scene("#65DFFF"))
     editor.profiles.set_selected(list(editor.scenes).index("Diamond dust"))
@@ -95,7 +176,7 @@ with TemporaryDirectory() as folder:
     assert not editor.store.get_visible()
     assert editor.new_profile.get_label() == "Duplicate"
     assert editor.help_button.get_label() == "?"
-    assert not editor.controls.get_sensitive()
+    assert editor.controls.get_sensitive()
     next(w for w in descendants(editor.profiles) if isinstance(w, ui.Gtk.Popover)).popdown()
     editor.finish("OK", ["Mouse"], "Cyberpunk Neon", neon)
     editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
@@ -146,7 +227,9 @@ with TemporaryDirectory() as folder:
     editor.hex.set_text("#X")
     assert not editor.new_profile.get_sensitive()
     assert not editor.sync.get_sensitive() and not editor.store.get_sensitive()
-    editor.profiles.set_selected(0)
+    with patch.object(ui.Gtk, "AlertDialog") as alert:
+        editor.profiles.set_selected(0)
+        answer(alert, 1)
     assert editor.current == ui.Scene()
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 760, 212)
     ui.preview.draw(editor.stage, cairo.Context(surface), 760, 212, editor)

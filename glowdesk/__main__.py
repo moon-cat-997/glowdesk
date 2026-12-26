@@ -271,24 +271,29 @@ class KeyboardGuide(Gtk.Window):
 
 
 class ProfileCreator(Gtk.Window):
-    """Name a copy of the current preview without modifying its source."""
+    """Name the current preview or rename an existing custom profile."""
 
-    def __init__(self, editor):
+    def __init__(self, editor, *, rename=False, targets=None):
         super().__init__(
-            title="New profile from selection",
+            title="Rename profile" if rename else "New profile from selection",
             transient_for=editor,
             modal=True,
             destroy_with_parent=True,
             default_width=390,
         )
         self.editor = editor
+        self.targets = targets
+        self.original = editor.profile_name if rename else None
         self.name = Gtk.Entry(
             placeholder_text="Profile name", max_length=36, activates_default=True
         )
         self.feedback = label("")
         self.feedback.set_wrap(True)
         self.feedback.set_max_width_chars(45)
-        self.create = button("Create profile", self.submit, True)
+        if rename:
+            self.name.set_text(self.original)
+        action = "Rename" if rename else "Create and apply" if targets else "Create profile"
+        self.create = button(action, self.submit, True)
         self.set_default_widget(self.create)
         scene = editor.current
         color = "Automatic colors" if EFFECTS[scene.effect].automatic else scene.color
@@ -298,7 +303,7 @@ class ProfileCreator(Gtk.Window):
         controls = box(Gtk.Box(hexpand=True), button("Cancel", lambda _: self.close()), self.create)
         self.set_child(
             box(
-                label("COPY FROM", "section"),
+                label("RENAME" if rename else "COPY FROM", "section"),
                 label(editor.profiles.get_selected_item().get_string(), "heading"),
                 label(summary),
                 self.name,
@@ -314,24 +319,41 @@ class ProfileCreator(Gtk.Window):
 
     def validate(self, *_):
         name = self.name.get_text().strip()
-        taken = any(name.casefold() == key.casefold() for key in self.editor.scenes)
-        self.create.set_sensitive(bool(name) and not taken)
-        self.feedback.set_text(
-            "That name is already in use. Choose another."
-            if taken
-            else "Saves a copy on this computer. Device lighting stays unchanged."
+        taken = (
+            any(
+                name.casefold() == key.casefold()
+                for key in self.editor.scenes
+                if key != self.original
+            )
+            or name.casefold() == "device settings"
         )
+        self.create.set_sensitive(bool(name) and not taken and name != self.original)
+        if taken:
+            feedback = "That name is already in use. Choose another."
+        elif self.original:
+            feedback = "Renaming keeps your edits and leaves device lighting unchanged."
+        elif self.targets:
+            feedback = "Save a copy and apply it to " + " and ".join(self.targets) + "."
+        else:
+            feedback = "Saves a copy on this computer. Device lighting stays unchanged."
+        self.feedback.set_text(feedback)
 
     def submit(self, *_):
         self.validate()
         if not self.create.get_sensitive():
             return
         try:
-            self.editor.persist(self.name.get_text().strip())
-        except OSError as error:
+            name = self.name.get_text().strip()
+            if self.original:
+                self.editor.rename_profile(name)
+            else:
+                self.editor.persist(name)
+        except (OSError, ValueError) as error:
             self.feedback.set_text(str(error))
             return
         self.close()
+        if self.targets:
+            self.editor.send(self.targets)
 
 
 class Editor(Gtk.ApplicationWindow):
@@ -347,8 +369,14 @@ class Editor(Gtk.ApplicationWindow):
         self.new_profile.set_tooltip_text("Create an editable copy of the current lighting")
         self.profiles = profile_dropdown()
         self.store = button("Save profile", self.store_profile, True)
-        self.delete = button("Delete", self.confirm_delete)
+        self.rename = Gtk.Button(icon_name="document-edit-symbolic")
+        self.rename.set_tooltip_text("Rename profile")
+        self.rename.update_property([Gtk.AccessibleProperty.LABEL], ["Rename profile"])
+        self.rename.connect("clicked", self.open_rename)
+        self.delete = Gtk.Button(icon_name="user-trash-symbolic")
+        self.delete.connect("clicked", self.confirm_delete)
         self.delete.add_css_class("delete-profile")
+        self.delete.update_property([Gtk.AccessibleProperty.LABEL], ["Delete profile"])
         self.delete.set_tooltip_text("Delete the selected profile from this computer")
         try:
             self.scenes = library(CONFIG)
@@ -377,7 +405,7 @@ class Editor(Gtk.ApplicationWindow):
         self.profiles.set_model(Gtk.StringList.new(names))
         if snapshot and not self.snapshot:
             self.profiles.set_selected(names.index(name))
-        self.profiles.connect("notify::selected", self.select_profile)
+        self.selection_handler = self.profiles.connect("notify::selected", self.request_switch)
         self.guide_button = button("Keyboard setup", self.open_guide)
         self.help_button = button("?", self.help)
         self.help_button.set_tooltip_text("Help")
@@ -389,6 +417,7 @@ class Editor(Gtk.ApplicationWindow):
         header = box(
             label("PROFILE", "section"),
             self.profiles,
+            self.rename,
             self.new_profile,
             self.store,
             self.delete,
@@ -441,7 +470,7 @@ class Editor(Gtk.ApplicationWindow):
             card.set_hexpand(True)
             cards.append(card)
         cards.set_homogeneous(True)
-        self.sync = button("Apply to both", lambda _: self.send(list(self.actions)), True)
+        self.sync = button("Apply to both", lambda _: self.apply_profiles(list(self.actions)), True)
         self.message.set_hexpand(True)
         self.message.set_max_width_chars(65)
         layout = box(
@@ -476,7 +505,7 @@ class Editor(Gtk.ApplicationWindow):
             detail=(
                 "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
                 "2. Search by any part of a profile name. Selected marks the preview. Keyboard and Mouse show the last applied profiles separately. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
-                "3. Built-in profiles are locked. Duplicate creates an editable copy. Save profile keeps changes on your computer. Apply to keyboard, Apply to mouse or Apply to both changes lighting.\n\n"
+                "3. Edit a built-in profile to preview changes. Duplicate copies the preview. Apply lets you create a profile first or use the edits without saving. Switching asks before discarding edits. For custom profiles, use Save profile, the pencil to rename or the trash can to delete.\n\n"
                 "4. Startup uses live keyboard settings when available, otherwise the last successful device save. Previewing a profile does not activate it. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
@@ -499,29 +528,53 @@ class Editor(Gtk.ApplicationWindow):
             self.stage.queue_draw()
         return True
 
-    def select_profile(self, *_):
-        if not self.profiles.get_selected_item():
+    @property
+    def edited_preset(self):
+        return self.profile_name in PRESETS and (
+            not self.valid or self.current != PRESETS[self.profile_name]
+        )
+
+    def request_switch(self, *_):
+        index = self.profiles.get_selected()
+        if index == self.loaded_index or not self.profiles.get_selected_item():
             return
-        name = self.profiles.get_selected_item().get_string()
-        scene = (
-            self.snapshot
-            if self.snapshot and self.profiles.get_selected() == 0
-            else self.scenes[name]
+        if not self.edited_preset:
+            self.select_profile()
+            return
+
+        # Keep the dropdown and preview in sync until the user confirms.
+        self.profiles.set_selected(self.loaded_index)
+        dialog = Gtk.AlertDialog(
+            message=f"Discard changes to “{self.profile_name}”?",
+            detail="Your edits won’t be saved if you switch profiles. Choose Duplicate to keep a copy.",
+            buttons=["Keep editing", "Discard and switch"],
+            cancel_button=0,
+            default_button=0,
         )
-        locked = name in PRESETS or (
-            self.snapshot is not None and self.profiles.get_selected() == 0
-        )
-        self.profile_type.set_text(
-            "Built-in · Read only"
-            if name in PRESETS
-            else "Device settings · Read only"
-            if locked
-            else "Custom profile"
-        )
-        self.delete.set_visible(not locked)
-        self.store.set_visible(not locked)
-        self.controls.set_sensitive(not locked)
-        self.controls.set_tooltip_text("Choose Duplicate to edit a copy." if locked else None)
+
+        def respond(dialog, result):
+            try:
+                if dialog.choose_finish(result) == 1:
+                    self.select_profile(index)
+            except GLib.Error:
+                return
+
+        dialog.choose(self, None, respond)
+
+    def select_profile(self, index=None):
+        if index is not None:
+            with self.profiles.handler_block(self.selection_handler):
+                self.profiles.set_selected(index)
+        self.loaded_index = self.profiles.get_selected()
+        self.profile_name = self.profiles.get_selected_item().get_string()
+        snapshot = self.snapshot is not None and self.loaded_index == 0
+        scene = self.snapshot if snapshot else self.scenes[self.profile_name]
+        self.custom = not snapshot and self.profile_name not in PRESETS
+        for control in (self.delete, self.rename, self.store):
+            control.set_visible(self.custom)
+        self.controls.set_sensitive(not snapshot)
+        self.controls.set_tooltip_text("Choose Duplicate to edit a copy." if snapshot else None)
+        self.profile_type.set_text("Device settings · Read only" if snapshot else "Custom profile")
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
@@ -531,6 +584,37 @@ class Editor(Gtk.ApplicationWindow):
     def open_creator(self, *_):
         self.creator = ProfileCreator(self)
         self.creator.present()
+
+    def open_rename(self, *_):
+        if self.rename.get_sensitive():
+            self.creator = ProfileCreator(self, rename=True)
+            self.creator.present()
+
+    def rename_profile(self, name):
+        old = self.profile_name
+        if not self.custom or self.read_only or self.busy:
+            raise PermissionError("Only custom profiles can be renamed.")
+        if any(key != old and key.casefold() == name.casefold() for key in self.scenes):
+            raise ValueError("That name is already in use.")
+        renamed = {name if key == old else key: value for key, value in self.scenes.items()}
+        save(CONFIG, renamed)
+        self.scenes.clear()
+        self.scenes.update(renamed)
+        self.profile_name = name
+        message = f"Renamed “{old}” to “{name}”."
+        if any(label == old for label, _ in self.applied.values()):
+            for device, (label, scene) in self.applied.items():
+                if label == old:
+                    self.applied[device] = (name, scene)
+            try:
+                active.save_applied(self.applied_path, self.applied)
+            except OSError as error:
+                message += f" Could not update device history. {error}"
+        with self.profiles.handler_block(self.selection_handler):
+            self.profiles.get_model().splice(self.loaded_index, 1, [name])
+            self.profiles.set_selected(self.loaded_index)
+        self.refresh()
+        self.message.set_text(message)
 
     def store_profile(self, *_):
         if not self.store.get_sensitive():
@@ -576,9 +660,9 @@ class Editor(Gtk.ApplicationWindow):
         del self.scenes[name]
         model = self.profiles.get_model()
         index = self.profiles.get_selected()
-        model.remove(index)
-        self.profiles.set_selected(min(index, model.get_n_items() - 1))
-        self.select_profile()
+        with self.profiles.handler_block(self.selection_handler):
+            model.remove(index)
+        self.select_profile(min(index, model.get_n_items() - 1))
         self.message.set_text(f"Deleted “{name}”. Device lighting is unchanged.")
 
     def persist(self, name):
@@ -591,7 +675,7 @@ class Editor(Gtk.ApplicationWindow):
         if new:
             model = self.profiles.get_model()
             model.append(name)
-            self.profiles.set_selected(model.get_n_items() - 1)
+            self.select_profile(model.get_n_items() - 1)
         self.message.set_text(f"Saved “{name}” on this laptop.")
 
     def pick(self, *_):
@@ -633,6 +717,10 @@ class Editor(Gtk.ApplicationWindow):
             self.stage.queue_draw()
             if not self.busy and not self.read_only:
                 self.message.set_text(self.preview_message())
+        if self.profile_name in PRESETS:
+            self.profile_type.set_text(
+                "Built-in · Unsaved changes" if self.edited_preset else "Built-in"
+            )
         self.refresh()
 
     def refresh(self):
@@ -640,13 +728,10 @@ class Editor(Gtk.ApplicationWindow):
         ready = self.valid and not self.busy
         can_save = self.valid and not self.busy and not self.read_only
         self.new_profile.set_sensitive(can_save)
-        self.delete.set_sensitive(
-            not self.busy and not self.read_only and self.controls.get_sensitive()
-        )
-        self.store.set_sensitive(can_save and self.controls.get_sensitive())
-        self.store.set_tooltip_text(
-            None if self.controls.get_sensitive() else "Copy this profile to edit it."
-        )
+        can_manage = self.custom and not self.busy and not self.read_only
+        self.delete.set_sensitive(can_manage)
+        self.rename.set_sensitive(can_manage)
+        self.store.set_sensitive(can_manage and self.valid)
         for name, (status, action) in self.actions.items():
             device = found.get(name)
             state = device.status if device else "Disconnected"
@@ -680,8 +765,37 @@ class Editor(Gtk.ApplicationWindow):
     def device_action(self, name, control):
         if control.get_label() == "Setup help":
             self.open_guide()
+        elif control.get_label() == "Grant access":
+            self.send([name], grant=True)
         else:
-            self.send([name], grant=control.get_label() == "Grant access")
+            self.apply_profiles([name])
+
+    def apply_profiles(self, names):
+        if not self.valid or self.busy:
+            return
+        if not self.edited_preset or self.read_only:
+            self.send(names)
+            return
+        dialog = Gtk.AlertDialog(
+            message="Create a profile before applying?",
+            detail=f"Keep your changes to “{self.profile_name}” in a new profile or apply them only to the selected devices.",
+            buttons=["Cancel", "Apply without saving", "Create profile…"],
+            cancel_button=0,
+            default_button=2,
+        )
+
+        def respond(dialog, result):
+            try:
+                choice = dialog.choose_finish(result)
+            except GLib.Error:
+                return
+            if choice == 1:
+                self.send(names)
+            elif choice == 2:
+                self.creator = ProfileCreator(self, targets=names)
+                self.creator.present()
+
+        dialog.choose(self, None, respond)
 
     def send(self, names, grant=False):
         found = devices.discover()
@@ -698,7 +812,12 @@ class Editor(Gtk.ApplicationWindow):
         )
         threading.Thread(
             target=self.transfer,
-            args=(targets, self.current, grant, self.profiles.get_selected_item().get_string()),
+            args=(
+                targets,
+                self.current,
+                grant,
+                "Device settings" if self.edited_preset else self.profile_name,
+            ),
             daemon=True,
         ).start()
 

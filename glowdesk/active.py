@@ -24,6 +24,10 @@ def remember(path, applied, devices, name, scene):
     for device in devices:
         applied.pop(device, None)
         applied[device] = (name, scene)
+    save_applied(path, applied)
+
+
+def save_applied(path, applied):
     write_json(
         path,
         {

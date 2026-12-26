@@ -27,7 +27,11 @@ Open **Glowdesk** from your applications menu. You can remove the extracted fold
 
 Search by any part of a profile name, in any capitalization. **Selected** marks the preview. **Keyboard** and **Mouse** mark the profiles active on each device according to Glowdesk. Both badges can appear on one row. An **earlier** label means the device received an older version of that profile.
 
-Built-in profiles are read-only. Choose a starting profile, click **Duplicate**, enter a unique name and choose **Create profile**. Your editable copy opens automatically. Adjust the lighting and click **Save profile** to keep the edits on your computer. Applying lighting is a separate step. To remove a custom profile, select it and choose **Delete**, then confirm **Delete profile**. This leaves the lighting on both devices unchanged.
+Edit any built-in profile to try a different color, effect, speed or brightness. **Duplicate** creates a custom profile from the current preview, including your edits. The built-in original stays intact.
+
+- When you apply an edited built-in profile, choose **Create profile…** to name and save a copy before applying, or **Apply without saving** to change only the selected devices. Glowdesk records the applied lighting as **Device settings**.
+- When switching away from an edited built-in profile, choose **Keep editing** to stay or **Discard and switch** to leave. Returning to the built-in profile restores its original settings in the preview.
+- For custom profiles, use **Save profile** to save edits locally. The pencil beside the picker renames the profile without saving pending edits. The trash can asks for confirmation before deleting it. Neither action changes the lighting on your devices.
 
 At startup Glowdesk requests the keyboard's live lighting settings and matches them to a profile when possible. The updated v2 firmware supports this query. Earlier v2 firmware ignores it. The mouse integration cannot read back lighting.
 
