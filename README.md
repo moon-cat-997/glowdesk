@@ -21,7 +21,13 @@ Open **Glowdesk** from your applications menu. You can remove the extracted fold
 1. Connect the Model O Wireless by **USB cable** (258A:2011). Its wireless receiver is unsupported. The mouse works independently of keyboard setup.
 2. Connect the **GMMK 2 96% ANSI** (320F:504B) normally. Open **Keyboard setup** before touching the cable. If you see **Keyboard ready**, skip the firmware steps.
 3. Pick a profile from the searchable menu. Try **Northern lights**, **Perseid** or **Ink drops**. The preview simulates keystrokes for Ripple and never captures your typing.
-4. Choose **Save to device** on one card or **Save to both**. Saving to both performs two independent writes. Review each result. **Save profile** keeps a named copy on the laptop. Reusing a name replaces that profile. Named customizations take precedence over built-ins.
+4. Choose **Save to device** on one card or **Save to both**. Saving to both performs two independent writes. Review each result. **Save profile** updates the selected profile on the laptop.
+
+### Create your own profile
+
+Choose a starting profile and adjust its color, effect, brightness and speed. Click **New profile**, enter a unique name and choose **Create profile**. Your copy is selected automatically and stays in the searchable menu after restarting. The original stays unchanged.
+
+Use **Save profile** for later edits to the selected profile. To apply the preview to hardware, use **Save to device** or **Save to both** separately. Named customizations take precedence over built-ins.
 
 ### One-time keyboard setup
 

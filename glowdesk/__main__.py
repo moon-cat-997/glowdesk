@@ -194,6 +194,69 @@ class KeyboardGuide(Gtk.Window):
             widget.set_text(text)
 
 
+class ProfileCreator(Gtk.Window):
+    """Name a copy of the current preview without modifying its source."""
+
+    def __init__(self, editor):
+        super().__init__(
+            title="New profile",
+            transient_for=editor,
+            modal=True,
+            destroy_with_parent=True,
+            default_width=390,
+        )
+        self.editor = editor
+        self.name = Gtk.Entry(
+            placeholder_text="Profile name", max_length=36, activates_default=True
+        )
+        self.feedback = label("")
+        self.feedback.set_wrap(True)
+        self.feedback.set_max_width_chars(45)
+        self.create = button("Create profile", self.submit, True)
+        self.set_default_widget(self.create)
+        scene = editor.current
+        color = "Automatic colors" if EFFECTS[scene.effect].automatic else scene.color
+        summary = f"{scene.effect}  ·  {color}  ·  {scene.brightness}% brightness"
+        if scene.effect != "Solid":
+            summary += f"  ·  {scene.speed}% speed"
+        controls = box(Gtk.Box(hexpand=True), button("Cancel", lambda _: self.close()), self.create)
+        self.set_child(
+            box(
+                label("CURRENT PREVIEW", "section"),
+                label(summary),
+                self.name,
+                self.feedback,
+                controls,
+                vertical=True,
+                css="card",
+            )
+        )
+        self.name.connect("changed", self.validate)
+        self.validate()
+        self.set_focus(self.name)
+
+    def validate(self, *_):
+        name = self.name.get_text().strip()
+        taken = any(name.casefold() == key.casefold() for key in self.editor.scenes)
+        self.create.set_sensitive(bool(name) and not taken)
+        self.feedback.set_text(
+            "That name is already in use. Choose another."
+            if taken
+            else "Saves a copy on this computer. Device lighting stays unchanged."
+        )
+
+    def submit(self, *_):
+        self.validate()
+        if not self.create.get_sensitive():
+            return
+        try:
+            self.editor.persist(self.name.get_text().strip())
+        except OSError as error:
+            self.feedback.set_text(str(error))
+            return
+        self.close()
+
+
 class Editor(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Glowdesk", default_width=850)
@@ -202,7 +265,7 @@ class Editor(Gtk.ApplicationWindow):
         self.message = label("Preview only. Save to a device to change its lighting.")
         self.message.set_wrap(True)
         self.read_only = False
-        self.profile = Gtk.Entry(placeholder_text="Profile name", max_length=36, width_chars=14)
+        self.new_profile = button("New profile", self.open_creator, True)
         self.profiles = Gtk.DropDown()
         self.store = button("Save profile", self.store_profile)
         try:
@@ -221,7 +284,7 @@ class Editor(Gtk.ApplicationWindow):
             self.guide_button,
             button("Help", self.help),
             self.profiles,
-            self.profile,
+            self.new_profile,
             self.store,
         )
         self.stage = Gtk.DrawingArea(content_height=202, hexpand=True)
@@ -299,7 +362,7 @@ class Editor(Gtk.ApplicationWindow):
             detail=(
                 "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
                 "2. Pick a preset or enter a hex color. Speed increases to the right. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
-                "3. Save profile keeps a named copy on this computer. Grant access authorizes one lighting interface until unplugged. Save to device changes hardware. Save to both writes each separately.\n\n"
+                "3. New profile saves the current preview under a unique name. Save profile updates the selected profile. Grant access authorizes one lighting interface until unplugged. Save to device changes hardware. Save to both writes each separately.\n\n"
                 "4. The devices run independently. Effects may drift apart. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
@@ -327,27 +390,31 @@ class Editor(Gtk.ApplicationWindow):
             return
         name = self.profiles.get_selected_item().get_string()
         scene = self.scenes[name]
-        self.profile.set_text(name)
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
         self.brightness.set_value(scene.brightness)
         self.update()
 
+    def open_creator(self, *_):
+        self.creator = ProfileCreator(self)
+        self.creator.present()
+
     def store_profile(self, *_):
-        name = self.profile.get_text().strip()
-        if not name:
-            self.message.set_text("Give your profile a name.")
-            return
-        scenes = {**self.scenes, name: self.current}
         try:
-            save(CONFIG, scenes)
+            self.persist(self.profiles.get_selected_item().get_string())
         except OSError as error:
             self.message.set_text(str(error))
-            return
+
+    def persist(self, name):
+        scenes = {**self.scenes, name: self.current}
+        save(CONFIG, scenes)
+        new = name not in self.scenes
         self.scenes = scenes
-        self.profiles.set_model(Gtk.StringList.new(list(scenes)))
-        self.profiles.set_selected(list(scenes).index(name))
+        if new:
+            model = self.profiles.get_model()
+            model.append(name)
+            self.profiles.set_selected(model.get_n_items() - 1)
         self.message.set_text(f"Saved “{name}” on this laptop.")
 
     def pick(self, *_):
@@ -385,7 +452,9 @@ class Editor(Gtk.ApplicationWindow):
     def refresh(self):
         found = devices.discover()
         ready = self.valid and not self.busy
-        self.store.set_sensitive(self.valid and not self.busy and not self.read_only)
+        can_save = self.valid and not self.busy and not self.read_only
+        self.new_profile.set_sensitive(can_save)
+        self.store.set_sensitive(can_save)
         for name, (status, action) in self.actions.items():
             device = found.get(name)
             state = device.status if device else "Disconnected"
