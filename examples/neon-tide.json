@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "designs": {
+    "Neon tide": {
+      "colors": [
+        "#FF00A8",
+        "#7930FF",
+        "#00E8FF",
+        "#FFFFFF"
+      ],
+      "pattern": "Wave",
+      "direction": "Right",
+      "width": 58,
+      "overlay": "Pulse",
+      "opacity": 70,
+      "overlay_speed": 16,
+      "blend": "Screen",
+      "mask": 252201854010654720
+    }
+  },
+  "palettes": {
+    "Neon tide": [
+      "#FF00A8",
+      "#7930FF",
+      "#00E8FF",
+      "#FFFFFF"
+    ]
+  }
+}
