@@ -1,11 +1,52 @@
 """Lighting scenes shared by the preview, profiles and USB adapters."""
 
+import colorsys
 import json
 import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+MOUSE_MODES = {
+    "Solid": 4,
+    "Breathe": 5,
+    "Two-color fade": 3,
+    "Rainbow": 1,
+    "Spectrum": 2,
+    "Wave": 8,
+}
+
+
+def validate_lighting(brightness, speed, *colors):
+    for color in colors:
+        if not isinstance(color, str) or not re.fullmatch("#[0-9a-fA-F]{6}", color):
+            raise ValueError("Enter a hex color such as #FF69B4.")
+    for value in (brightness, speed):
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError("Brightness and speed must be between 0 and 100.")
+
+
+@dataclass(frozen=True)
+class MouseEffect:
+    mode: str = "Solid"
+    color: str = "#FF69B4"
+    second: str = "#00EEFF"
+    brightness: int = 75
+    speed: int = 50
+
+    def __post_init__(self):
+        validate_lighting(self.brightness, self.speed, self.color, self.second)
+        if not isinstance(self.mode, str) or self.mode not in MOUSE_MODES:
+            raise ValueError("Unknown mouse mode.")
+
+    @property
+    def code(self):
+        return MOUSE_MODES[self.mode]
+
+    @property
+    def automatic(self):
+        return self.code in (1, 2, 8)
 
 
 @dataclass(frozen=True)
@@ -14,19 +55,38 @@ class Scene:
     brightness: int = 75
     effect: str = "Solid"
     speed: int = 50
+    mouse: MouseEffect | None = None
 
     def __post_init__(self):
-        if not isinstance(self.color, str) or not re.fullmatch("#[0-9a-fA-F]{6}", self.color):
-            raise ValueError("Enter a hex color such as #FF69B4.")
+        validate_lighting(self.brightness, self.speed, self.color)
         if not isinstance(self.effect, str) or self.effect not in EFFECTS:
             raise ValueError("Unknown lighting effect.")
-        for value in (self.brightness, self.speed):
-            if type(value) is not int or not 0 <= value <= 100:
-                raise ValueError("Brightness and speed must be between 0 and 100.")
+        if self.mouse is not None and not isinstance(self.mouse, MouseEffect):
+            raise ValueError("Invalid mouse settings.")
+
+    @classmethod
+    def from_dict(cls, settings):
+        if not isinstance(settings, dict):
+            raise ValueError("Invalid profile.")
+        if isinstance(settings.get("mouse"), dict):
+            settings = {**settings, "mouse": MouseEffect(**settings["mouse"])}
+        return cls(**settings)
 
     @property
     def rgb(self):
         return bytes.fromhex(self.color[1:])
+
+    def mouse_effect(self):
+        if self.mouse:
+            return self.mouse
+        effect = EFFECTS[self.effect]
+        mode = next(key for key, code in MOUSE_MODES.items() if code == effect.mouse)
+        second = "#00EEFF"
+        if effect.hue_step:
+            h, s, v = colorsys.rgb_to_hsv(*(channel / 255 for channel in self.rgb))
+            rgb = colorsys.hsv_to_rgb((h + effect.hue_step) % 1, s, v)
+            second = "#" + "".join(f"{round(channel * 255):02X}" for channel in rgb)
+        return MouseEffect(mode, self.color, second, self.brightness, self.speed)
 
 
 @dataclass(frozen=True)
@@ -103,7 +163,7 @@ def load(path: Path):
     if not isinstance(data, dict) or not data:
         raise ValueError("Invalid profile file.")
     try:
-        return {name: Scene(**settings) for name, settings in data.items()}
+        return {name: Scene.from_dict(settings) for name, settings in data.items()}
     except TypeError as error:
         raise ValueError("Invalid profile settings.") from error
 

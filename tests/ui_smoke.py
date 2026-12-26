@@ -146,6 +146,24 @@ with TemporaryDirectory() as folder:
     assert reopened.current == ui.Scene()
     reopened.close()
     assert not ui.CONFIG.exists()
+    assert editor.mix.get_sensitive()
+    editor.mix.emit("clicked")
+    mixer = editor.mixer
+    mixer.pattern.set_selected(list(ui.EFFECTS).index("Sonar"))
+    mixer.mode.set_selected(list(ui.MOUSE_MODES).index("Two-color fade"))
+    mixer.mouse_speed.set_value(91)
+    mixer.use.emit("clicked")
+    assert editor.current.effect == "Sonar"
+    assert editor.current.mouse.mode == "Two-color fade"
+    assert editor.current.mouse.speed == 91
+    editor.brightness.set_value(44)
+    assert editor.current.mouse.speed == 91
+    editor.mix.emit("clicked")
+    editor.mixer.reset.emit("clicked")
+    assert editor.current.mouse is None
+    editor.brightness.set_value(85)
+    editor.effect.set_selected(0)
+    assert editor.current == neon
     check_drafts(editor)
     editor.finish("OK", ["Keyboard"], "Cyberpunk Neon", neon)
     editor.finish("OK", ["Mouse"], "Ice", ui.Scene("#65DFFF"))

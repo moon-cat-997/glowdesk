@@ -55,7 +55,17 @@ The updater accepts the tested 0x3A50A980 chip with 128 KiB flash and 28 KiB RAM
 
 If you entered setup accidentally, reconnect without holding keys **before starting a write**. If an update fails, read the status first. Do not interrupt an ongoing write. Once stopped, use the official recovery instructions linked above if the board cannot boot. A missing or unrecognized backup blocks the installer. It does not disable controller read protection.
 
+## Effect mixer
+
+Choose **Mix effects** beside the effect selector. Pick a keyboard pattern and a mouse animation, then adjust their colors, brightness and speed independently. For example, try a slow pink **Sonar** on the keyboard and a faster **Two-color fade** between pink and cyan on the mouse.
+
+**Use mix** updates the preview. The main controls now adjust the keyboard. Choose **Edit mix** to change the mouse or **Link mouse to keyboard** inside the mixer to restore the default pairing. **Duplicate** saves a named copy, and **Save profile** updates an existing custom profile. Use the Apply buttons to change device lighting.
+
+The mixer pairs the 11 keyboard patterns with six mouse modes using the existing device firmware. It does not upload new animation code or stream frames. Each device runs its own animation independently.
+
 ## Effect library
+
+These are the default pairings before you customize the mouse.
 
 | Effect | Keyboard | Mouse | Try |
 | --- | --- | --- | --- |

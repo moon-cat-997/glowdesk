@@ -82,25 +82,23 @@ def keyboard_report(scene: Scene):
 def mouse_reports(scene: Scene):
     # Model O Wireless via cable. See OpenRGB SinowealthGMOWController.
 
-    effect = EFFECTS[scene.effect]
-    code = effect.mouse
-    speed = 20 - round(scene.speed * 19 / 100)
+    effect = scene.mouse_effect()
+    code = effect.code
+    speed = 20 - round(effect.speed * 19 / 100)
     if code == 4:
         speed = 9
     if code == 8:
         speed *= 10
-    color = scene.rgb if any(scene.rgb) else bytes([1, 0, 0])
-    payload = color
+    color = bytes.fromhex(effect.color[1:])
+    payload = color if any(color) else bytes([1, 0, 0])
     if effect.automatic:
         payload = bytes([255]) if code == 2 else b""
     elif code == 3:
-        h, s, v = colorsys.rgb_to_hsv(*(n / 255 for n in color))
-        payload += bytes(
-            round(n * 255) for n in colorsys.hsv_to_rgb((h + effect.hue_step) % 1, s, v)
-        )
+        payload += bytes.fromhex(effect.second[1:])
     length = 5 + (len(payload) if code in (3, 5) else 0)
     mode = bytes([0, 0, 0, 2, length, 2, 0, 1, 255, code, 0, speed]) + payload
-    level = round(scene.brightness * 255 / 100) if any(scene.rgb) or effect.automatic else 0
+    lit = effect.automatic or any(color) or (code == 3 and any(payload[3:]))
+    level = round(effect.brightness * 255 / 100) if lit else 0
     brightness = bytes([0, 0, 0, 2, 2, 2, 2])
     return [
         packet.ljust(65, b"\0")

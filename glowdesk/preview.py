@@ -9,6 +9,20 @@ from .lighting import EFFECTS
 
 def sample(scene, x, y, elapsed, mouse=False):
     """Preview a normalized point. Reactive presses are simulated locally."""
+    if mouse and scene.mouse:
+        mix = scene.mouse
+        phase = elapsed * (0.08 + mix.speed / 160)
+        level = mix.brightness / 100
+        rgb = tuple(c / 255 for c in bytes.fromhex(mix.color[1:]))
+        pulse = (1 - math.cos(phase * math.tau)) / 2
+        if mix.automatic:
+            rgb = colorsys.hsv_to_rgb((phase + (0 if mix.code == 2 else y)) % 1, 1, 1)
+        elif mix.code == 3:
+            other = bytes.fromhex(mix.second[1:])
+            rgb = tuple(a + (b / 255 - a) * pulse for a, b in zip(rgb, other, strict=True))
+        elif mix.code == 5:
+            level *= 0.12 + 0.88 * pulse
+        return (*rgb, level)
     effect = EFFECTS[scene.effect]
     phase = elapsed * (0.08 + scene.speed / 160)
     hue, sat, value = colorsys.rgb_to_hsv(*(c / 255 for c in scene.rgb))

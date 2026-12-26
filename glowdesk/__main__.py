@@ -6,7 +6,7 @@ from pathlib import Path
 import gi
 
 from . import active, devices, preview, setup, update
-from .lighting import EFFECTS, PRESETS, Scene, library, save
+from .lighting import EFFECTS, MOUSE_MODES, PRESETS, MouseEffect, Scene, library, save
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -300,6 +300,8 @@ class ProfileCreator(Gtk.Window):
         summary = f"{scene.effect}  ·  {color}  ·  {scene.brightness}% brightness"
         if scene.effect != "Solid":
             summary += f"  ·  {scene.speed}% speed"
+        if scene.mouse:
+            summary += f"  ·  Mouse: {scene.mouse.mode}"
         controls = box(Gtk.Box(hexpand=True), button("Cancel", lambda _: self.close()), self.create)
         self.set_child(
             box(
@@ -354,6 +356,131 @@ class ProfileCreator(Gtk.Window):
         self.close()
         if self.targets:
             self.editor.send(self.targets)
+
+
+def swatch(value):
+    color = Gdk.RGBA()
+    color.parse(value)
+    control = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
+    control.set_rgba(color)
+    return control
+
+
+def color_text(control):
+    c = control.get_rgba()
+    return "#" + "".join(f"{round(n * 255):02X}" for n in (c.red, c.green, c.blue))
+
+
+class EffectMixer(Gtk.Window):
+    """Build a hardware-compatible pair without changing the editor until accepted."""
+
+    def __init__(self, editor):
+        super().__init__(
+            title="Effect mixer",
+            transient_for=editor,
+            modal=True,
+            destroy_with_parent=True,
+            default_width=740,
+        )
+        self.editor = editor
+        scene = editor.current
+        mouse = scene.mouse_effect()
+        self.stage = Gtk.DrawingArea(content_height=176, hexpand=True)
+        self.stage.set_draw_func(preview.draw, self)
+        self.pattern = Gtk.DropDown.new_from_strings(list(EFFECTS))
+        self.pattern.set_selected(list(EFFECTS).index(scene.effect))
+        self.mode = Gtk.DropDown.new_from_strings(list(MOUSE_MODES))
+        self.mode.set_selected(list(MOUSE_MODES).index(mouse.mode))
+        self.key_color = swatch(scene.color)
+        self.first = swatch(mouse.color)
+        self.second = swatch(mouse.second)
+        self.key_color.set_tooltip_text("Keyboard color")
+        self.first.set_tooltip_text("Mouse color")
+        self.second.set_tooltip_text("Second fade color")
+        self.key_speed, self.mouse_speed = slider(), slider()
+        self.key_level, self.mouse_level = slider(), slider()
+        for control, value in (
+            (self.key_speed, scene.speed),
+            (self.mouse_speed, mouse.speed),
+            (self.key_level, scene.brightness),
+            (self.mouse_level, mouse.brightness),
+        ):
+            control.set_value(value)
+            control.connect("value-changed", self.update)
+        for control in (self.pattern, self.mode):
+            control.connect("notify::selected", self.update)
+        for control in (self.key_color, self.first, self.second):
+            control.connect("notify::rgba", self.update)
+        self.reset = button("Link mouse to keyboard", self.link)
+        self.reset.set_tooltip_text("Use the keyboard pattern’s default mouse lighting")
+        self.use = button("Use mix", self.accept, True)
+        keyboard = box(
+            box(label("KEYBOARD", "section", True), self.pattern, self.key_color),
+            box(label("Brightness"), self.key_level),
+            box(label("Speed"), self.key_speed),
+            vertical=True,
+            css="card",
+        )
+        mouse_panel = box(
+            box(label("MOUSE", "section", True), self.mode, self.first, self.second),
+            box(label("Brightness"), self.mouse_level),
+            box(label("Speed"), self.mouse_speed),
+            vertical=True,
+            css="card",
+        )
+        panels = box(keyboard, mouse_panel)
+        panels.set_homogeneous(True)
+        layout = box(
+            self.stage,
+            panels,
+            label(
+                "Use mix updates the preview. Duplicate or save the profile to keep your effect."
+            ),
+            box(
+                self.reset,
+                Gtk.Box(hexpand=True),
+                button("Cancel", lambda _: self.close()),
+                self.use,
+            ),
+            vertical=True,
+            spacing=16,
+        )
+        for side in ("top", "bottom", "start", "end"):
+            getattr(layout, "set_margin_" + side)(20)
+        self.set_child(layout)
+        self.update()
+
+    def update(self, *_):
+        pattern = self.pattern.get_selected_item().get_string()
+        mode = self.mode.get_selected_item().get_string()
+        mouse = MouseEffect(
+            mode,
+            color_text(self.first),
+            color_text(self.second),
+            int(self.mouse_level.get_value()),
+            int(self.mouse_speed.get_value()),
+        )
+        self.current = Scene(
+            color_text(self.key_color),
+            int(self.key_level.get_value()),
+            pattern,
+            int(self.key_speed.get_value()),
+            mouse,
+        )
+        self.key_color.set_sensitive(not EFFECTS[pattern].automatic)
+        self.first.set_sensitive(not mouse.automatic)
+        self.second.set_visible(mode == "Two-color fade")
+        self.key_speed.set_sensitive(pattern != "Solid")
+        self.mouse_speed.set_sensitive(mode != "Solid")
+        self.stage.queue_draw()
+
+    def link(self, *_):
+        self.editor.load_controls(self.current, None)
+        self.close()
+
+    def accept(self, *_):
+        self.editor.load_controls(self.current, self.current.mouse)
+        self.close()
 
 
 class Editor(Gtk.ApplicationWindow):
@@ -432,6 +559,9 @@ class Editor(Gtk.ApplicationWindow):
         self.color = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
         self.hex = Gtk.Entry(width_chars=9, max_length=7)
         self.effect = Gtk.DropDown.new_from_strings(list(EFFECTS))
+        self.effect_label = label("EFFECT", "section")
+        self.mix = button("Mix effects", self.open_mixer)
+        self.mix.set_tooltip_text("Set separate keyboard and mouse patterns, colors and speeds")
         self.hint = label("", expand=True)
         self.hint.set_wrap(True)
         self.hint.set_max_width_chars(38)
@@ -446,9 +576,10 @@ class Editor(Gtk.ApplicationWindow):
                 label("COLOR", "section"),
                 self.color,
                 self.hex,
-                label("EFFECT", "section"),
+                self.effect_label,
                 self.effect,
                 self.hint,
+                self.mix,
             ),
             box(label("Brightness"), self.brightness, label("Speed"), self.speed),
             vertical=True,
@@ -505,7 +636,7 @@ class Editor(Gtk.ApplicationWindow):
             detail=(
                 "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
                 "2. Search by any part of a profile name. Selected marks the preview. Keyboard and Mouse show the last applied profiles separately. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
-                "3. Edit a built-in profile to preview changes. Duplicate copies the preview. Apply lets you create a profile first or use the edits without saving. Switching asks before discarding edits. For custom profiles, use Save profile, the pencil to rename or the trash can to delete.\n\n"
+                "3. Use Mix effects for separate keyboard and mouse patterns, speeds and colors. Edit a built-in profile to preview changes. Duplicate copies the preview. Apply lets you create a profile first or use the edits without saving. Switching asks before discarding edits. For custom profiles, use Save profile, the pencil to rename or the trash can to delete.\n\n"
                 "4. Startup uses live keyboard settings when available, otherwise the last successful device save. Previewing a profile does not activate it. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
@@ -524,7 +655,10 @@ class Editor(Gtk.ApplicationWindow):
         return False
 
     def animate(self):
-        if self.current.effect != "Solid" and self.is_visible():
+        if hasattr(self, "mixer") and self.mixer.is_visible():
+            self.mixer.stage.queue_draw()
+        moving_mouse = self.current.mouse and self.current.mouse.mode != "Solid"
+        if (self.current.effect != "Solid" or moving_mouse) and self.is_visible():
             self.stage.queue_draw()
         return True
 
@@ -575,6 +709,14 @@ class Editor(Gtk.ApplicationWindow):
         self.controls.set_sensitive(not snapshot)
         self.controls.set_tooltip_text("Choose Duplicate to edit a copy." if snapshot else None)
         self.profile_type.set_text("Device settings · Read only" if snapshot else "Custom profile")
+        self.load_controls(scene, scene.mouse)
+
+    def open_mixer(self, *_):
+        self.mixer = EffectMixer(self)
+        self.mixer.present()
+
+    def load_controls(self, scene, mouse):
+        self.mouse_override = mouse
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
@@ -679,8 +821,7 @@ class Editor(Gtk.ApplicationWindow):
         self.message.set_text(f"Saved “{name}” on this laptop.")
 
     def pick(self, *_):
-        c = self.color.get_rgba()
-        value = "#" + "".join(f"{round(n * 255):02X}" for n in (c.red, c.green, c.blue))
+        value = color_text(self.color)
         if self.hex.get_text().upper() != value:
             self.hex.set_text(value)
 
@@ -700,6 +841,7 @@ class Editor(Gtk.ApplicationWindow):
                 int(self.brightness.get_value()),
                 self.effect.get_selected_item().get_string(),
                 int(self.speed.get_value()),
+                self.mouse_override,
             )
         except ValueError:
             self.message.set_text("Enter a color such as #FF69B4.")
@@ -711,7 +853,15 @@ class Editor(Gtk.ApplicationWindow):
             self.color.set_rgba(color)
             self.speed.set_sensitive(self.current.effect != "Solid")
             effect = EFFECTS[self.current.effect]
-            self.hint.set_text(effect.hint)
+            self.effect_label.set_text("KEYBOARD" if self.current.mouse else "EFFECT")
+            if self.current.mouse:
+                self.hint.set_text(
+                    f"Mouse · {self.current.mouse.mode} · {self.current.mouse.brightness}%"
+                )
+                self.mix.set_label("Edit mix")
+            else:
+                self.hint.set_text(effect.hint)
+                self.mix.set_label("Mix effects")
             self.color.set_sensitive(not effect.automatic)
             self.hex.set_sensitive(not effect.automatic)
             self.stage.queue_draw()
@@ -727,6 +877,7 @@ class Editor(Gtk.ApplicationWindow):
         found = devices.discover()
         ready = self.valid and not self.busy
         can_save = self.valid and not self.busy and not self.read_only
+        self.mix.set_sensitive(self.valid and not self.busy)
         self.new_profile.set_sensitive(can_save)
         can_manage = self.custom and not self.busy and not self.read_only
         self.delete.set_sensitive(can_manage)

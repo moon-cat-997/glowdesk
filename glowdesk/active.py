@@ -12,7 +12,7 @@ def load_applied(path):
     try:
         data = json.loads(path.read_text())
         return {
-            device: (item["name"], Scene(**item["scene"]))
+            device: (item["name"], Scene.from_dict(item["scene"]))
             for device, item in data.items()
             if device in ("Keyboard", "Mouse") and isinstance(item["name"], str)
         }
