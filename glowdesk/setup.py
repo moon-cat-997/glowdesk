@@ -12,6 +12,7 @@ class State(Enum):
     BOOTLOADER = auto()
     MULTIPLE = auto()
     LEGACY = auto()
+    V2 = auto()
     ACCESS = auto()
     READY = auto()
 
@@ -42,16 +43,22 @@ def current_state():
         if keyboard and keyboard.node:
             if not keyboard.extended:
                 return State.LEGACY
-            return State.READY if keyboard.status == "Ready" else State.ACCESS
+            if keyboard.status != "Ready":
+                return State.ACCESS
+            return State.READY if keyboard.studio else State.V2
     return state
 
 
 GUIDE_URL = "https://www.gloriousgaming.com/blogs/guides-resources/gmmk-2-qmk-installation-guide"
 
 GUIDANCE = {
+    State.V2: (
+        "Glowdesk v2 connected",
+        "Built-in effects work now. Studio designs require v3 on the keyboard. To upgrade, keep Setup open and press Fn + Esc once to enter the bootloader.",
+    ),
     State.LEGACY: (
         "Glowdesk v1 connected",
-        "Solid and Breathe work now. To unlock all keyboard effects, keep this window open and press Fn + Esc once to enter the bootloader. No update is needed for the mouse.",
+        "Solid and Breathe work now. To unlock all keyboard effects with v3, keep this window open and press Fn + Esc once to enter the bootloader. No update is needed for the mouse.",
     ),
     State.ABSENT: (
         "Waiting for the keyboard",
@@ -74,17 +81,17 @@ GUIDANCE = {
         "Close this guide and click Grant access on the keyboard card. Approve the system prompt using your laptop keyboard. Access may need renewal after reconnecting.",
     ),
     State.READY: (
-        "Keyboard ready",
+        "Glowdesk v3 ready",
         "Choose a color and click Apply to keyboard. No firmware installation is needed. Save profile keeps a copy on this laptop.",
     ),
 }
 
 
 def instructions(state):
-    if state in (State.READY, State.ACCESS, State.LEGACY):
+    if state in (State.READY, State.ACCESS, State.LEGACY, State.V2):
         return (
             "Using your keyboard",
-            "Fn + ↑ / ↓ adjusts brightness. Fn + ← / → changes effects. Fn + Z / X changes hue.",
+            "Fn + ↑ / ↓ adjusts brightness. Fn + ← / → changes effects. Fn + Z / X changes hue for standard effects. Use Studio to edit palettes.",
             "After saving, reconnect normally to check the color. USB standby can switch off the LEDs while preserving your settings.",
             "Fn + Esc enters the bootloader. If pressed by accident, reconnect without holding keys when no write is in progress.",
         )
@@ -92,7 +99,7 @@ def instructions(state):
         return (
             "Before installation",
             "Check that you have the GMMK 2 96% ANSI with a horizontal Enter key. Keep a recovery image and another keyboard available.",
-            "The updater backs up the keyboard, writes v2 and checks the result. Replacing firmware may erase settings and interrupt typing.",
+            "The updater backs up the keyboard, writes v3 and checks the result. Replacing firmware may erase settings and interrupt typing.",
             "Keep power connected during the entire write. After the updater restarts the board, this status changes automatically.",
         )
     return (

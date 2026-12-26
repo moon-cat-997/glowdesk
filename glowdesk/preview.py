@@ -7,10 +7,67 @@ import time
 from .lighting import EFFECTS
 
 
-def sample(scene, x, y, elapsed, mouse=False):
+# Physical rectangles and LED coordinates follow GMMK 2 p96 ANSI QMK order.
+# A row can skip matrix columns, so LED indices are not rectangular offsets.
+def _layout():
+    rows = [
+        ([1] * 18, range(1, 19)),
+        ([1] * 13 + [2] + [1] * 4, range(1, 19)),
+        ([1.5] + [1] * 12 + [1.5] + [1] * 4, range(1, 19)),
+        ([1.75] + [1] * 11 + [2.25] + [1] * 3, [*range(1, 13), 14, 15, 16, 17]),
+        ([2.25] + [1] * 10 + [1.75] + [1] * 5, [1, *range(3, 19)]),
+        ([1.25] * 3 + [6.25] + [1] * 8, [1, 2, 3, 7, *range(10, 18)]),
+    ]
+    for row, (keys, cols) in enumerate(rows):
+        x = 0
+        for index, (units, col) in enumerate(zip(keys, cols, strict=True)):
+            if row == 0 and index in (1, 5, 9, 13, 14):
+                x += 0.25
+            if (row, index) in ((1, 14), (2, 14), (3, 13)):
+                x = 15.25
+            if (row, index) in ((4, 12), (5, 7), (4, 13), (5, 10)):
+                x += 0.125
+            arrow = (row == 4 and index == 12) or (row == 5 and 7 <= index <= 9)
+            y = row + 0.125 * (row > 0) + 0.125 * arrow
+            h = 2 if (row, index) in ((2, 17), (4, 16)) else 1
+            yield (18 + x * 30, 4 + y * 30, units * 30 - 3, h * 30 - 3), (col * 11, row * 11)
+            x += units
+    for side in range(2):
+        for i in range(10):
+            yield (4 + 596 * side, 7 + 18 * i, 8, 15), (side * 209, 6 * i)
+
+
+LIGHTS, POINTS = zip(*_layout(), strict=True)
+LEGENDS = (
+    "Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Prt Del Ins Pg↑ Pg↓ "
+    "` 1 2 3 4 5 6 7 8 9 0 - = Back Num / * - "
+    "Tab Q W E R T Y U I O P [ ] \\ 7 8 9 + "
+    "Caps A S D F G H J K L ; ' Enter 4 5 6 "
+    "Shift Z X C V B N M , . / Shift ↑ 1 2 3 Ent "
+    "Ctrl Win Alt Space Alt Fn Ctrl ← ↓ → 0 ."
+).split()
+
+
+def hit_test(width, height, x, y):
+    scale = min(width / 760, height / 212)
+    if scale <= 0:
+        return None
+    x = (x - width / 2) / scale + 366
+    y = (y - height / 2) / scale + 96
+    for led, (left, top, w, h) in enumerate(LIGHTS):
+        if left <= x < left + w and top <= y < top + h:
+            return led
+    return None
+
+
+def sample(scene, x, y, elapsed, mouse=False, led=0):
     """Preview a normalized point. Reactive presses are simulated locally."""
-    if mouse and scene.mouse:
-        mix = scene.mouse
+    if not mouse and scene.studio:
+        from .studio import sample as render
+
+        return render(scene.studio, scene.brightness, scene.speed, x, y, elapsed, led)
+    if mouse and (scene.mouse or scene.studio):
+        mix = scene.mouse_effect()
         phase = elapsed * (0.08 + mix.speed / 160)
         level = mix.brightness / 100
         rgb = tuple(c / 255 for c in bytes.fromhex(mix.color[1:]))
@@ -97,26 +154,31 @@ def draw(area, ctx, width, height, editor):
     for i in range(12, 0, -1):
         block(-i, -i, 612 + i * 2, 192 + i * 2, 12 + i, (*rgb, strength * 0.025))
     block(0, 0, 612, 192, 12, shell)
-    rows = [
-        [1] * 18,
-        [1] * 13 + [2] + [1] * 4,
-        [1.5] + [1] * 12 + [1.5] + [1] * 4,
-        [1.75] + [1] * 11 + [2.25] + [1] * 3,
-        [2.25] + [1] * 10 + [1.75] + [1] * 5,
-        [1.25] * 3 + [6.25] + [1] * 8,
-    ]
-    for row, keys in enumerate(rows):
-        x = 6
-        for index, units in enumerate(keys):
-            if row == 0 and index in (1, 5, 9, 13):
-                x += 7.5
-            y, w = 6 + row * 30, units * 30 - 3
-            h = 57 if (row, index) in ((2, 16), (4, 16)) else 27
-            *rgb, strength = sample(scene, (x + w / 2) / 612, row / 5, elapsed)
-            block(x, y, w, h, 4, (*rgb, strength))
-            block(x + 1.5, y + 1.5, w - 3, h - 3, 3, cap)
-            block(x + w / 2 - 2.5, y + h / 2 - 1, 5, 2, 1, (*rgb, strength))
-            x += units * 30
+    selection = getattr(editor, "studio_selection", None)
+    ctx.set_font_size(9)
+    for led, (x, y, w, h) in enumerate(LIGHTS):
+        if scene.studio:
+            px, py = POINTS[led]
+            color = sample(scene, px / 224, py / 64, elapsed, led=led)
+        else:
+            color = sample(scene, (x + w / 2) / 612, y / 192, elapsed)
+        selected = selection is not None and selection & (1 << led)
+        if selected:
+            block(x - 1, y - 1, w + 2, h + 2, 4, (1, 0.85, 0.94, 0.95))
+        block(x, y, w, h, 4, color)
+        if led >= 99:
+            continue
+        block(x + 1.5, y + 1.5, w - 3, h - 3, 3, cap)
+        if scene.studio or selection is not None:
+            text = LEGENDS[led]
+            left, top, tw, th, *_ = ctx.text_extents(text)
+            ctx.set_source_rgba(*color[:3], max(0.65, color[3]))
+            if sum(color[:3]) * color[3] < 0.65:
+                ctx.set_source_rgba(0.8, 0.81, 0.87, 0.8)
+            ctx.move_to(x + (w - tw) / 2 - left, y + (h - th) / 2 - top)
+            ctx.show_text(text)
+        else:
+            block(x + w / 2 - 2.5, y + h / 2 - 1, 5, 2, 1, color)
     ctx.translate(642, 19)
     block(0, 0, 90, 154, 44, shell)
     ctx.save()

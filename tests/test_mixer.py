@@ -29,6 +29,13 @@ class MixerTests(unittest.TestCase):
             self.assertEqual(active.load_applied(path)["Mouse"], ("Mix", scene))
             self.assertEqual(mouse_reports(scene)[0][12:15], bytes.fromhex("aa0011"))
 
+    def test_linked_studio_mouse_uses_design_palette(self):
+        from glowdesk.studio import Design
+
+        scene = lighting.Scene(studio=Design(colors=("#FF0000", "#FFFF00", "#0000FF", "#000000")))
+        self.assertEqual(mouse_reports(scene)[0][12:18], bytes.fromhex("ff0000 0000ff"))
+        self.assertEqual(preview.sample(scene, 0, 0, 0, True), (1, 0, 0, 0.75))
+
     def test_invalid_custom_modes_and_values(self):
         for change in (
             dict(mode="Unknown"),

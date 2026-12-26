@@ -4,8 +4,38 @@ RGB_MATRIX_EFFECT(EMBERS)
 RGB_MATRIX_EFFECT(SONAR)
 RGB_MATRIX_EFFECT(STARFIELD)
 RGB_MATRIX_EFFECT(TIDELINE)
+RGB_MATRIX_EFFECT(STUDIO)
 
 #ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
+#include "studio.h"
+
+_Static_assert(RGB_MATRIX_LED_COUNT == 119, "Studio uses the GMMK 2 ANSI LED layout");
+
+static bool STUDIO(effect_params_t *params) {
+    RGB_MATRIX_USE_LIMITS(led_min, led_max);
+    uint8_t frame[ST_SIZE];
+    memcpy(frame, studio_design, sizeof frame);
+    studio_levels(frame, rgb_matrix_get_val(), rgb_matrix_get_speed());
+    if (timer_elapsed32(studio_live.received) >= 3000) studio_live.opacity = 0;
+    for (uint8_t i = led_min; i < led_max; ++i) {
+        RGB_MATRIX_TEST_LED_FLAGS();
+        uint8_t rgb[3];
+        uint16_t age = UINT16_MAX;
+        if (studio_design[ST_OVERLAY] == 4) {
+            for (int j = g_last_hit_tracker.count - 1; j >= 0; --j) {
+                if (g_last_hit_tracker.index[j] == i) {
+                    age = g_last_hit_tracker.tick[j];
+                    break;
+                }
+            }
+        }
+        studio_pixel(frame, g_led_config.point[i].x, g_led_config.point[i].y,
+                     i, g_rgb_timer, age, rgb);
+        rgb_matrix_set_color(i, rgb[0], rgb[1], rgb[2]);
+    }
+    return rgb_matrix_check_finished_leds(led_max);
+}
+
 // Coordinates in QMK units (224 x 64). All phases wrap at 256.
 static hsv_t glowdesk_math(hsv_t hsv, uint8_t i, uint8_t t) {
     uint8_t x = g_led_config.point[i].x, y = g_led_config.point[i].y;

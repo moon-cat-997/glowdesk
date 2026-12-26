@@ -52,6 +52,13 @@ def wait_for_transfer(editor):
         ui.GLib.MainContext.default().iteration(False)
 
 
+def settle_dialog():
+    # Let GTK attach its input context before submitting or destroying a new window.
+    loop = ui.GLib.MainLoop()
+    ui.GLib.timeout_add(120, loop.quit)
+    loop.run()
+
+
 def check_drafts(editor):
     editor.brightness.set_value(32)
     draft = ui.Scene("#FF00A8", 32)
@@ -90,6 +97,7 @@ def check_drafts(editor):
             apply.reset_mock()
             editor.actions["Mouse"][1].emit("clicked")
             answer(alert, 2)
+            settle_dialog()
             assert not editor.busy and not apply.called
             editor.creator.name.set_text("My draft")
             with patch.object(ui, "save", side_effect=OSError("disk full")):
@@ -103,6 +111,7 @@ def check_drafts(editor):
         assert ui.library(ui.CONFIG)["Cyberpunk Neon"].brightness == 85
         editor.brightness.set_value(50)
         editor.rename.emit("clicked")
+        settle_dialog()
         editor.creator.name.set_text("ICE")
         assert not editor.creator.create.get_sensitive()
         editor.creator.name.set_text("New name")
@@ -114,6 +123,7 @@ def check_drafts(editor):
         editor.profiles.set_selected(0)
         editor.brightness.set_value(33)
         editor.new_profile.emit("clicked")
+        settle_dialog()
         editor.creator.name.set_text("Edited copy")
         editor.creator.create.emit("clicked")
         assert editor.current.brightness == ui.library(ui.CONFIG)["Edited copy"].brightness == 33
@@ -148,6 +158,7 @@ with TemporaryDirectory() as folder:
     assert not ui.CONFIG.exists()
     assert editor.mix.get_sensitive()
     editor.mix.emit("clicked")
+    settle_dialog()
     mixer = editor.mixer
     mixer.pattern.set_selected(list(ui.EFFECTS).index("Sonar"))
     mixer.mode.set_selected(list(ui.MOUSE_MODES).index("Two-color fade"))
@@ -159,6 +170,7 @@ with TemporaryDirectory() as folder:
     editor.brightness.set_value(44)
     assert editor.current.mouse.speed == 91
     editor.mix.emit("clicked")
+    settle_dialog()
     editor.mixer.reset.emit("clicked")
     assert editor.current.mouse is None
     editor.brightness.set_value(85)
@@ -205,6 +217,7 @@ with TemporaryDirectory() as folder:
     assert set(badges("Cyberpunk Neon")) == {"Cyberpunk Neon", "Selected", "Keyboard", "Mouse"}
     next(w for w in descendants(editor.profiles) if isinstance(w, ui.Gtk.Popover)).popdown()
     editor.new_profile.emit("clicked")
+    settle_dialog()
     editor.creator.name.set_text("Neon copy")
     editor.creator.create.emit("clicked")
     assert editor.current == neon and editor.brightness.is_sensitive()
@@ -217,6 +230,7 @@ with TemporaryDirectory() as folder:
     editor.speed.set_value(37)
     custom = ui.Scene("#010203", 40, "Breathe", 37)
     editor.new_profile.emit("clicked")
+    settle_dialog()
     dialog = editor.creator
     assert not dialog.create.get_sensitive()
     for invalid in ("   ", "  HOT pink "):
@@ -239,6 +253,7 @@ with TemporaryDirectory() as folder:
     assert ui.library(ui.CONFIG)["My desk"].brightness == 55
     reopened.close()
     editor.new_profile.emit("clicked")
+    settle_dialog()
     editor.creator.name.set_text("Cancelled")
     editor.creator.close()
     assert "Cancelled" not in ui.library(ui.CONFIG)
@@ -268,7 +283,7 @@ with TemporaryDirectory() as folder:
     guide.refresh()
     assert guide.state == ui.setup.current_state()
     guide.close()
-    print("Setup guide, all seven status screens and live refresh passed")
+    print("Setup guide, all setup status screens and live refresh passed")
     editor.profiles.set_selected(list(editor.scenes).index("My desk"))
     assert editor.delete.get_visible()
     with patch.object(ui.Gtk, "AlertDialog") as alert:

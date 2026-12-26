@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .studio import Design
+
 MOUSE_MODES = {
     "Solid": 4,
     "Breathe": 5,
@@ -56,6 +58,7 @@ class Scene:
     effect: str = "Solid"
     speed: int = 50
     mouse: MouseEffect | None = None
+    studio: Design | None = None
 
     def __post_init__(self):
         validate_lighting(self.brightness, self.speed, self.color)
@@ -63,6 +66,8 @@ class Scene:
             raise ValueError("Unknown lighting effect.")
         if self.mouse is not None and not isinstance(self.mouse, MouseEffect):
             raise ValueError("Invalid mouse settings.")
+        if self.studio is not None and not isinstance(self.studio, Design):
+            raise ValueError("Invalid Studio design.")
 
     @classmethod
     def from_dict(cls, settings):
@@ -70,6 +75,8 @@ class Scene:
             raise ValueError("Invalid profile.")
         if isinstance(settings.get("mouse"), dict):
             settings = {**settings, "mouse": MouseEffect(**settings["mouse"])}
+        if settings.get("studio") is not None:
+            settings = {**settings, "studio": Design.from_dict(settings["studio"])}
         return cls(**settings)
 
     @property
@@ -79,6 +86,14 @@ class Scene:
     def mouse_effect(self):
         if self.mouse:
             return self.mouse
+        if self.studio:
+            return MouseEffect(
+                "Two-color fade",
+                self.studio.colors[0],
+                self.studio.colors[2],
+                self.brightness,
+                self.speed,
+            )
         effect = EFFECTS[self.effect]
         mode = next(key for key, code in MOUSE_MODES.items() if code == effect.mouse)
         second = "#00EEFF"

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .lighting import EFFECTS, Scene
+from .studio import encode
 
 # VID:PID plus vendor usage page, usage and application collection.
 INTERFACES = {
@@ -20,10 +21,11 @@ INTERFACES = {
 
 
 V2 = bytes.fromhex("06 60 ff 09 48 a1 01")
+V3 = bytes.fromhex("06 60 ff 09 49 a1 01")
 
 
 def identify(usb_id, descriptor):
-    if usb_id == "320F:504B" and descriptor.startswith(V2):
+    if usb_id == "320F:504B" and descriptor.startswith((V2, V3)):
         return "Keyboard"
     if usb_id in INTERFACES:
         name, prefix = INTERFACES[usb_id]
@@ -37,15 +39,24 @@ class Device:
     name: str
     node: Path | None
     extended: bool = False
+    studio: bool = False
 
     def supports(self, scene):
-        return self.name == "Mouse" or self.extended or EFFECTS[scene.effect].keyboard <= 2
+        if self.name == "Mouse":
+            return True
+        if scene.studio is not None:
+            return self.studio
+        return self.extended or EFFECTS[scene.effect].keyboard <= 2
 
     @property
     def status(self):
         if not self.node:
             return "Needs Glowdesk firmware" if self.name == "Keyboard" else "Connect by USB"
         return "Ready" if os.access(self.node, os.R_OK | os.W_OK) else "Needs USB access"
+
+
+def _endpoint(name, node, descriptor):
+    return Device(name, node, descriptor.startswith((V2, V3)), descriptor.startswith(V3))
 
 
 def discover(root=Path("/sys/class/hidraw")):
@@ -60,7 +71,7 @@ def discover(root=Path("/sys/class/hidraw")):
             descriptor = (device / "report_descriptor").read_bytes()
             found.setdefault(name, Device(name, None))
             if identify(usb_id, descriptor):
-                found[name] = Device(name, Path("/dev") / entry.name, descriptor.startswith(V2))
+                found[name] = _endpoint(name, Path("/dev") / entry.name, descriptor)
         except OSError:
             continue  # Device unplugged during enumeration.
     return found
@@ -121,27 +132,52 @@ def lighting_interface(device):
         descriptor = bytearray(4100)
         descriptor[:4] = (7).to_bytes(4, "little")
         fcntl.ioctl(fd, 0x90044802, descriptor)  # HIDIOCGRDESC
-        if identify(usb_id, descriptor[4:]) != device.name:
+        prefix = descriptor[4:]
+        if (
+            identify(usb_id, prefix) != device.name
+            or _endpoint(device.name, device.node, prefix) != device
+        ):
             raise OSError("Unexpected USB interface.")
         yield fd
 
 
+def _request(fd, request, timeout):
+    if len(request) != 32 or os.write(fd, b"\0" + request) != 33:
+        raise OSError("Incomplete keyboard transfer.")
+    if not select.select([fd], [], [], timeout)[0]:
+        raise OSError("Keyboard response timed out.")
+    reply = os.read(fd, 32)
+    if len(reply) != 32:
+        raise OSError("Incomplete keyboard response.")
+    return reply
+
+
+def exchange(fd, request, ack, timeout=1):
+    """Send one lighting command and require a byte-for-byte acknowledged payload."""
+    if _request(fd, request, timeout) != ack + request[4:]:
+        raise OSError("Keyboard did not confirm the lighting command.")
+
+
+def _query(fd, tag, response, token):
+    reply = _request(fd, tag + bytes(28 - len(token)) + token, 0.15)
+    if reply[:4] != response or not reply.endswith(token):
+        raise OSError("Unexpected keyboard response.")
+    return reply[4 : -len(token)]
+
+
 def read_keyboard(device):
-    """Ask only a verified Glowdesk v2 endpoint. Original v2 ignores GLQ1."""
+    """Return five legacy parameters or a full Studio payload from a verified endpoint."""
     if not device or device.name != "Keyboard" or not device.extended or device.status != "Ready":
         return None
     try:
         with lighting_interface(device) as fd:
-            nonce = secrets.token_bytes(23)
-            if os.write(fd, b"\0GLQ1" + bytes(5) + nonce) != 33:
-                return None
-            if select.select([fd], [], [], 0.15)[0]:
-                reply = os.read(fd, 32)
-                if reply[:4] == b"GLR1" and reply[9:] == nonce:
-                    return reply[4:9]
+            params = _query(fd, b"GLQ1", b"GLR1", secrets.token_bytes(23))
+            if params[0] != 12 or not device.studio:
+                return params
+            token = secrets.token_bytes(4)
+            return _query(fd, b"Q3A1", b"R3A1", token) + _query(fd, b"Q3B1", b"R3B1", token)
     except OSError:
-        pass
-    return None
+        return None
 
 
 def apply(device: Device, scene: Scene):
@@ -155,9 +191,11 @@ def apply(device: Device, scene: Scene):
                 if fcntl.ioctl(fd, 0xC0414806, bytearray(report)) != 65:
                     raise OSError("Incomplete mouse transfer. Check lighting before retrying.")
             return "Mouse settings sent. Reconnect to confirm persistence."
-        request = keyboard_report(scene)[:9] + secrets.token_bytes(23)
-        if os.write(fd, b"\0" + request) != 33:
-            raise OSError("Incomplete keyboard transfer.")
-        if not select.select([fd], [], [], 1)[0] or os.read(fd, 32) != b"ACK1" + request[4:]:
-            raise OSError("Keyboard did not confirm the save.")
+        if scene.studio is not None:
+            data = encode(scene.studio, scene.brightness, scene.speed)
+            token = secrets.token_bytes(4)
+            exchange(fd, b"G3A1" + data[:24] + token, b"A3A1")
+            exchange(fd, b"G3B1" + data[24:] + token, b"A3B1")
+        else:
+            exchange(fd, keyboard_report(scene)[:9] + secrets.token_bytes(23), b"ACK1")
         return "Keyboard confirmed the save command."

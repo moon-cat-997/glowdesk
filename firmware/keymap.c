@@ -47,6 +47,15 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
 #include "raw_hid.h"
 #include <string.h>
+#include <lib/lib8tion/lib8tion.h>
+#include "studio_hid.h"
+
+void keyboard_post_init_user(void) {
+    studio_restore();
+    if (!studio_saved && rgb_matrix_get_mode() == RGB_MATRIX_CUSTOM_STUDIO) {
+        rgb_matrix_mode_noeeprom(RGB_MATRIX_SOLID_COLOR);
+    }
+}
 
 // Index zero represents a QMK mode outside the Glowdesk effect library.
 static const uint8_t effects[] = {
@@ -62,6 +71,7 @@ static const uint8_t effects[] = {
     [9] = RGB_MATRIX_CUSTOM_SONAR,
     [10] = RGB_MATRIX_CUSTOM_STARFIELD,
     [11] = RGB_MATRIX_CUSTOM_TIDELINE,
+    [12] = RGB_MATRIX_CUSTOM_STUDIO,
 };
 
 void raw_hid_receive(uint8_t *data, uint8_t length) {
@@ -72,6 +82,7 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
         memcpy(data, "GLR1", 4);
         data[4] = 0;
         for (uint8_t i = 1; i < sizeof(effects); ++i) {
+            if (i == 12 && !studio_saved) continue;
             if (effects[i] == rgb_matrix_get_mode()) data[4] = i;
         }
         data[5] = rgb_matrix_get_hue();
@@ -81,7 +92,14 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
         raw_hid_send(data, length);
         return;
     }
-    if (memcmp(data, "GLW1", 4) != 0 || !data[4] || data[4] >= sizeof(effects)) return;
+    if (memcmp(data, "GLW1", 4) != 0) {
+        if (studio_report(data)) raw_hid_send(data, length);
+        return;
+    }
+    // A legacy command cannot activate Studio without a complete design.
+    staged = false;
+    if (!data[4] || data[4] >= 12) return;
+    studio_live.opacity = 0;
     uint8_t effect = effects[data[4]];
     rgb_matrix_enable_noeeprom();
     rgb_matrix_mode_noeeprom(effect);

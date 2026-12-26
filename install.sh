@@ -30,7 +30,7 @@ stage=$(mktemp -d "$base/stage.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/glowdesk" "$stage/assets"
 cp glowdesk/*.py glowdesk/style.css "$stage/glowdesk/"
-cp assets/{glowdesk-v2.fw,SHA256SUMS} "$stage/assets/"
+cp assets/{glowdesk-v2.fw,glowdesk-v3.fw,SHA256SUMS} "$stage/assets/"
 cp run.sh install-launcher.sh glowdesk.svg README.md LICENSE "$stage/"
 chmod +x "$stage/run.sh" "$stage/install-launcher.sh"
 cp vendor/wb32/LICENSE "$stage/LICENSE-WB32"

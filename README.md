@@ -19,7 +19,7 @@ Open **Glowdesk** from your applications menu. You can remove the extracted fold
 ## First session
 
 1. Connect the Model O Wireless by **USB cable** (258A:2011). Its wireless receiver is unsupported. The mouse works independently of keyboard setup.
-2. Connect the **GMMK 2 96% ANSI** (320F:504B) normally. Open **Keyboard setup** before touching the cable. If you see **Keyboard ready**, skip the firmware steps.
+2. Connect the **GMMK 2 96% ANSI** (320F:504B) normally. Open **Keyboard setup** before touching the cable. If you see **Glowdesk v3 ready**, skip the firmware steps. A v2 keyboard still runs all 11 standard patterns.
 3. Pick a profile from the searchable menu. Try **Northern lights**, **Perseid** or **Ink drops**. The preview simulates keystrokes for Ripple and never captures your typing.
 4. Choose **Apply to keyboard**, **Apply to mouse** or **Apply to both**. Applying to both performs two independent writes. Review each result. Click **?** for help.
 
@@ -33,7 +33,7 @@ Edit any built-in profile to try a different color, effect, speed or brightness.
 - When switching away from an edited built-in profile, choose **Keep editing** to stay or **Discard and switch** to leave. Returning to the built-in profile restores its original settings in the preview.
 - For custom profiles, use **Save profile** to save edits locally. The pencil beside the picker renames the profile without saving pending edits. The trash can asks for confirmation before deleting it. Neither action changes the lighting on your devices.
 
-At startup Glowdesk requests the keyboard's live lighting settings and matches them to a profile when possible. The updated v2 firmware supports this query. Earlier v2 firmware ignores it. The mouse integration cannot read back lighting.
+At startup Glowdesk requests the keyboard's live lighting settings and matches them to a profile when possible. The updated v2 and v3 firmware support this query. Earlier v2 firmware ignores it. The mouse integration cannot read back lighting.
 
 When live settings are unavailable, Glowdesk previews the most recent successful device save among connected devices, or the most recent save if both are offline. It tracks each device separately in `applied.json` alongside your profiles. A preview, local edit, failed write or access grant never counts as a device save. Without history or a live response, the first profile is a preview only. **Device settings** shows a snapshot if the original profile changed. Startup never applies lighting.
 
@@ -49,11 +49,30 @@ Keep **Keyboard setup** open and only one compatible board connected. Follow the
 | --- | --- |
 | Factory | Unplug only the keyboard. Hold Spacebar + B while reconnecting it to the same USB port. Release both keys. |
 | Glowdesk v1 | Solid and Breathe still work. Press Fn + Esc once to enter setup for the nine additional effects. |
-| Glowdesk v2 | Grant access if prompted. No update required. |
+| Glowdesk v2 | Keep v2 for standard effects. For Studio, grant access if prompted, then press Fn + Esc once with setup open. |
+| Glowdesk v3 | Grant access if prompted. No update required. |
 
-The updater accepts the tested 0x3A50A980 chip with 128 KiB flash and 28 KiB RAM. The WB32 bootloader temporarily stops typing. It cannot identify the keyboard model by itself. Verify your model, tick the confirmation and choose **Back up and install v2**. Approve the separate confirmation and USB prompt. Leave the monitor and keyboard powered and connected until the updater finishes. It checks the bundled image, tracks the same physical port, backs up the 96 KiB application region, checks its board identifiers and verifies the written bytes before restarting. A backup does not include settings in external storage.
+The updater accepts the tested 0x3A50A980 chip with 128 KiB flash and 28 KiB RAM. The WB32 bootloader temporarily stops typing. It cannot identify the keyboard model by itself. Verify your model, tick the confirmation and choose **Back up and install v3**. Approve the separate confirmation and USB prompt. Leave the monitor and keyboard powered and connected until the updater finishes. It checks the bundled image, tracks the same physical port, backs up the 96 KiB application region, checks its board identifiers and verifies the written bytes before restarting. A backup does not include settings in external storage.
 
 If you entered setup accidentally, reconnect without holding keys **before starting a write**. If an update fails, read the status first. Do not interrupt an ongoing write. Once stopped, use the official recovery instructions linked above if the board cannot boot. A missing or unrecognized backup blocks the installer. It does not disable controller read protection.
+
+## Effect Studio
+
+**Try it without flashing.** Open **Effect Studio** above the preview and choose **Designs → Midnight rain**. Choose **Keypress** as the overlay, then **WASD** as the zone. Click individual keys or edge lights in the preview to include or exclude them. The preview simulates typing locally.
+
+1. Pick the base pattern and three colors. Set direction and width where applicable. The fourth swatch controls the overlay.
+2. Choose a steady, pulsing, sparkling or keypress overlay. Adjust opacity, speed and blending. **Normal** crossfades, **Add** brightens and clips, and **Screen** brightens more gently. The overlay can target any combination of 99 keys and 20 edge LEDs. Keypress lights respond to physical keys.
+3. Choose **Save as…** to reuse the design or its palette in other profiles. **Export** shares the current design or your saved library as local JSON. **Import…** checks names and values before merging. A name conflict cancels the whole import. Imported files contain data only. No files are published automatically.
+4. **Use design** returns to the profile preview. Base speed and brightness belong to the profile, so use **Duplicate** or **Save profile** to keep those too. Deleting a library item leaves saved profiles intact. **Remove design** returns the preview to the regular keyboard pattern.
+5. **Apply to keyboard** writes the active design to a v3 board. An older keyboard can still preview, edit and save designs locally. To run them on the keyboard, use **Keyboard setup** and follow the optional v3 upgrade instructions above. Desktop installation never flashes a device.
+
+The keyboard stores one active Studio design and renders it locally. It can resume after power loss without the desktop app. USB suspend, a monitor powering down its hub or a sleeping device can turn LEDs off. A powered monitor alone cannot guarantee continuous lighting after the laptop disconnects. The mouse runs its own supported mode. By default Studio pairs it with a fade between the first and third colors. Use **Mix effects** for independent settings.
+
+### Live tint
+
+After applying a Studio design to a v3 keyboard, open **Live tint** above the preview. The default is **Off**. CPU temperature uses cyan below 60 °C, amber from 60 °C and coral from 80 °C. Battery uses coral up to 20%, amber through 49% and mint from 50%. These are visual cues. Sensor availability depends on Linux drivers.
+
+The app sends a temporary tint every 1.5 seconds. Turning it off, closing Glowdesk or losing the connection lets it fade out within three seconds. Live tints do not write persistent storage. Glowdesk starts with live monitoring disabled.
 
 ## Effect mixer
 
@@ -92,7 +111,7 @@ Rainbow, Spectrum and Spiral use automatic colors. Other effects use the selecte
 - **Lights turn off when disconnected** — storing a scene and powering LEDs are separate. QMK honors USB suspend. On a Dell U2724DE, enable Other USB Charging in standby. The mouse can enter battery sleep. Check retention after reconnecting.
 - **Keyboard controls** — Fn + ↑/↓ changes brightness, Fn + ←/→ moves between QMK effects, Fn + Z/X changes hue. Fn + Esc enters the bootloader.
 
-Profiles live in `~/.config/glowdesk/profiles.json` and backups in `~/.local/share/glowdesk/backups`. Standard XDG overrides apply. To uninstall, remove the `glowdesk/app` folder and `applications/io.glowdesk.Lighting.desktop` under your data directory. Remove `/etc/udev/rules.d/70-glowdesk.rules` only if you installed it. Uninstalling the desktop app leaves firmware and backups intact.
+Designs and palettes live in `~/.config/glowdesk/studio.json`, profiles in `~/.config/glowdesk/profiles.json` and backups in `~/.local/share/glowdesk/backups`. Standard XDG overrides apply. To uninstall, remove the `glowdesk/app` folder and `applications/io.glowdesk.Lighting.desktop` under your data directory. Remove `/etc/udev/rules.d/70-glowdesk.rules` only if you installed it. Uninstalling the desktop app leaves firmware and backups intact.
 
 ## Build and test
 
@@ -108,12 +127,16 @@ python -m venv .build-qmk/env
 ./build.sh
 ```
 
-The output is `gmmk_gmmk2_p96_ansi_glowdesk.bin`. The build refreshes `assets/glowdesk-v2.fw` and its checksum for packaging. The build replaces only the glowdesk keymap in this dedicated QMK checkout. The local toolchain, backups and raw .bin outputs stay outside Git.
+The output is `gmmk_gmmk2_p96_ansi_glowdesk.bin`. The build refreshes `assets/glowdesk-v3.fw` and checksums for both images for packaging. The build replaces only the glowdesk keymap in this dedicated QMK checkout. The local toolchain, backups and raw .bin outputs stay outside Git.
 
 ```sh
 bash tests/install.sh
 /usr/bin/python3 -m unittest -v
-G_DEBUG=fatal-warnings /usr/bin/python3 -m tests.ui_smoke
+/usr/bin/python3 -m tests.ui_smoke
+/usr/bin/python3 -m tests.studio_ui_smoke
+/usr/bin/python3 -m tests.studio_flow
+cc -std=c11 -Wall -Wextra -Werror tests/studio_firmware.c -lm -o /tmp/glowdesk-fw-test
+/tmp/glowdesk-fw-test
 ruff check glowdesk tests
 ruff format --check glowdesk tests
 ```

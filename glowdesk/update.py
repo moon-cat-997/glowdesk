@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .devices import V2
+from .devices import V3
 from .setup import State, inspect_usb
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,13 +17,15 @@ BOARD = bytes.fromhex("0f 32 4b 50")
 
 
 def checked_image():
-    image = (ROOT / "assets" / "glowdesk-v2.fw").read_bytes()
-    checksum = (ROOT / "assets" / "SHA256SUMS").read_text().partition(" ")[0]
+    path = ROOT / "assets" / "glowdesk-v3.fw"
+    image = path.read_bytes()
+    checksums = path.with_name("SHA256SUMS").read_bytes().splitlines()
+    expected = [hashlib.sha256(image).hexdigest().encode(), path.name.encode()]
     if (
-        hashlib.sha256(image).hexdigest() != checksum
+        not any(line.split() == expected for line in checksums)
         or not 0 < len(image) < SIZE
         or BOARD not in image
-        or V2 not in image
+        or V3 not in image
     ):
         raise OSError("Firmware validation failed. Reinstall Glowdesk.")
     return image

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import gi
 
-from . import active, devices, preview, setup, update
+from . import active, devices, live, preview, setup, update
 from .lighting import EFFECTS, MOUSE_MODES, PRESETS, MouseEffect, Scene, library, save
 
 gi.require_version("Gtk", "4.0")
@@ -141,7 +141,7 @@ class KeyboardGuide(Gtk.Window):
             label="I verified the 96% ANSI model and accept replacing its firmware."
         )
         self.confirm.connect("toggled", lambda _: self.refresh())
-        self.install_button = button("Back up and install v2", self.confirm_install, True)
+        self.install_button = button("Back up and install v3", self.confirm_install, True)
         self.report = self.paragraph()
         self.connect("close-request", lambda *_: self.busy)
         self.heading = label("", "heading")
@@ -220,7 +220,7 @@ class KeyboardGuide(Gtk.Window):
         dialog = Gtk.AlertDialog(
             message="Replace keyboard firmware?",
             detail="This replaces the GMMK 2 96% ANSI firmware. Typing will pause. Do not unplug the keyboard or monitor until verification finishes.",
-            buttons=["Cancel", "Install v2"],
+            buttons=["Cancel", "Install v3"],
             cancel_button=0,
             default_button=0,
         )
@@ -300,6 +300,8 @@ class ProfileCreator(Gtk.Window):
         summary = f"{scene.effect}  ·  {color}  ·  {scene.brightness}% brightness"
         if scene.effect != "Solid":
             summary += f"  ·  {scene.speed}% speed"
+        if scene.studio:
+            summary = f"Studio · {scene.studio.pattern} · {scene.brightness}% brightness"
         if scene.mouse:
             summary += f"  ·  Mouse: {scene.mouse.mode}"
         controls = box(Gtk.Box(hexpand=True), button("Cancel", lambda _: self.close()), self.create)
@@ -389,6 +391,9 @@ class EffectMixer(Gtk.Window):
         self.stage.set_draw_func(preview.draw, self)
         self.pattern = Gtk.DropDown.new_from_strings(list(EFFECTS))
         self.pattern.set_selected(list(EFFECTS).index(scene.effect))
+        self.pattern.set_visible(scene.studio is None)
+        self.key_color_studio = label(scene.studio.pattern if scene.studio else "", "heading")
+        self.key_color_studio.set_visible(scene.studio is not None)
         self.mode = Gtk.DropDown.new_from_strings(list(MOUSE_MODES))
         self.mode.set_selected(list(MOUSE_MODES).index(mouse.mode))
         self.key_color = swatch(scene.color)
@@ -415,7 +420,12 @@ class EffectMixer(Gtk.Window):
         self.reset.set_tooltip_text("Use the keyboard pattern’s default mouse lighting")
         self.use = button("Use mix", self.accept, True)
         keyboard = box(
-            box(label("KEYBOARD", "section", True), self.pattern, self.key_color),
+            box(
+                label("KEYBOARD", "section", True),
+                self.pattern,
+                self.key_color_studio,
+                self.key_color,
+            ),
             box(label("Brightness"), self.key_level),
             box(label("Speed"), self.key_speed),
             vertical=True,
@@ -466,11 +476,13 @@ class EffectMixer(Gtk.Window):
             pattern,
             int(self.key_speed.get_value()),
             mouse,
+            self.editor.current.studio,
         )
+        self.key_color.set_visible(self.current.studio is None)
         self.key_color.set_sensitive(not EFFECTS[pattern].automatic)
         self.first.set_sensitive(not mouse.automatic)
         self.second.set_visible(mode == "Two-color fade")
-        self.key_speed.set_sensitive(pattern != "Solid")
+        self.key_speed.set_sensitive(self.current.studio is not None or pattern != "Solid")
         self.mouse_speed.set_sensitive(mode != "Solid")
         self.stage.queue_draw()
 
@@ -516,9 +528,9 @@ class Editor(Gtk.ApplicationWindow):
         self.applied_path = CONFIG.with_name("applied.json")
         self.applied = active.load_applied(self.applied_path)
         found = devices.discover()
-        live = devices.read_keyboard(found.get("Keyboard"))
-        name, snapshot, source = active.resolve(self.scenes, self.applied, found, live)
-        if live is not None:
+        live_report = devices.read_keyboard(found.get("Keyboard"))
+        name, snapshot, source = active.resolve(self.scenes, self.applied, found, live_report)
+        if live_report is not None:
             if snapshot:
                 self.applied["Keyboard"] = (name, snapshot)
             else:
@@ -553,8 +565,12 @@ class Editor(Gtk.ApplicationWindow):
             self.help_button,
             spacing=8,
         )
+        self.library_path = CONFIG.with_name("studio.json")
+        self.studio_button = button("Effect Studio", self.open_studio)
+        self.studio_button.add_css_class("duplicate")
+        self.studio_button.set_tooltip_text("Design layered keyboard lighting for Glowdesk v3")
         self.profile_type = label("")
-        self.stage = Gtk.DrawingArea(content_height=202, hexpand=True)
+        self.stage = Gtk.DrawingArea(content_height=180, hexpand=True)
         self.stage.set_draw_func(preview.draw, self)
         self.color = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
         self.hex = Gtk.Entry(width_chars=9, max_length=7)
@@ -571,13 +587,18 @@ class Editor(Gtk.ApplicationWindow):
         self.brightness.connect("value-changed", self.update)
         self.speed.connect("value-changed", self.update)
         self.effect.connect("notify::selected", self.update)
+        self.standard = box(
+            label("COLOR", "section"),
+            self.color,
+            self.hex,
+            self.effect_label,
+            self.effect,
+        )
+        self.design_title = label("", "heading")
         controls = box(
             box(
-                label("COLOR", "section"),
-                self.color,
-                self.hex,
-                self.effect_label,
-                self.effect,
+                self.standard,
+                self.design_title,
                 self.hint,
                 self.mix,
             ),
@@ -604,10 +625,32 @@ class Editor(Gtk.ApplicationWindow):
         self.sync = button("Apply to both", lambda _: self.apply_profiles(list(self.actions)), True)
         self.message.set_hexpand(True)
         self.message.set_max_width_chars(65)
+        self.io_lock = threading.Lock()
+        self.live_pending = False
+        self.live_mode = Gtk.DropDown.new_from_strings(list(live.MODES))
+        self.live_status = label("Temporary tint while Glowdesk is open", expand=True)
+        self.live_status.set_max_width_chars(34)
+        self.live_status.set_wrap(True)
+        self.live_panel = Gtk.MenuButton(label="Live tint")
+        popover = Gtk.Popover()
+        popover.set_child(
+            box(label("KEYBOARD · V3", "section"), self.live_mode, self.live_status, vertical=True)
+        )
+        self.live_panel.set_popover(popover)
+        self.live_panel.set_tooltip_text(
+            "Temporarily tint the active Studio effect using a system sensor"
+        )
+        self.live_mode.connect("notify::selected", self.live_changed)
+        self.live_timer = GLib.timeout_add(1500, self.live_tick)
         layout = box(
             header,
             box(
-                box(label("LIGHTING PREVIEW", "section", True), self.profile_type),
+                box(
+                    label("LIGHTING PREVIEW", "section", True),
+                    self.profile_type,
+                    self.live_panel,
+                    self.studio_button,
+                ),
                 self.stage,
                 vertical=True,
                 css="stage",
@@ -624,7 +667,9 @@ class Editor(Gtk.ApplicationWindow):
         self.set_child(layout)
         self.select_profile()
         if not self.read_only:
-            self.message.set_text(source if live is not None else self.preview_message(source))
+            self.message.set_text(
+                source if live_report is not None else self.preview_message(source)
+            )
         self.refresh()
         self.timer = GLib.timeout_add_seconds(2, self.refresh)
         self.animation = GLib.timeout_add(50, self.animate)
@@ -634,31 +679,38 @@ class Editor(Gtk.ApplicationWindow):
         dialog = Gtk.AlertDialog(
             message="Using Glowdesk",
             detail=(
-                "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
+                "1. Connect the Model O Wireless by USB cable. Effect Studio requires v3 on the keyboard. Preview and save designs on any version. Open Keyboard setup to upgrade.\n\n"
                 "2. Search by any part of a profile name. Selected marks the preview. Keyboard and Mouse show the last applied profiles separately. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
                 "3. Use Mix effects for separate keyboard and mouse patterns, speeds and colors. Edit a built-in profile to preview changes. Duplicate copies the preview. Apply lets you create a profile first or use the edits without saving. Switching asks before discarding edits. For custom profiles, use Save profile, the pencil to rename or the trash can to delete.\n\n"
                 "4. Startup uses live keyboard settings when available, otherwise the last successful device save. Previewing a profile does not activate it. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
+                "5. In Effect Studio, pick a base pattern and overlay, then click keys to change the overlay area. Live tints need Glowdesk running. The keyboard stores the design. USB suspend can turn off its lights until wake.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
         )
         dialog.show(self)
 
     def open_guide(self, *_):
+        self.live_mode.set_selected(0)
         self.guide = KeyboardGuide(self)
         self.guide.present()
 
     def close_editor(self, *_):
         if self.busy:
             return True
+        GLib.source_remove(self.live_timer)
         GLib.source_remove(self.timer)
         GLib.source_remove(self.animation)
         return False
 
     def animate(self):
+        if hasattr(self, "studio_window") and self.studio_window.is_visible():
+            self.studio_window.stage.queue_draw()
         if hasattr(self, "mixer") and self.mixer.is_visible():
             self.mixer.stage.queue_draw()
         moving_mouse = self.current.mouse and self.current.mouse.mode != "Solid"
-        if (self.current.effect != "Solid" or moving_mouse) and self.is_visible():
+        if (
+            self.current.studio or self.current.effect != "Solid" or moving_mouse
+        ) and self.is_visible():
             self.stage.queue_draw()
         return True
 
@@ -711,11 +763,59 @@ class Editor(Gtk.ApplicationWindow):
         self.profile_type.set_text("Device settings · Read only" if snapshot else "Custom profile")
         self.load_controls(scene, scene.mouse)
 
+    def open_studio(self, *_):
+        from .studio_ui import StudioWindow
+
+        self.studio_window = StudioWindow(self)
+        self.studio_window.present()
+
+    def use_studio(self, scene):
+        self.load_controls(scene, scene.mouse)
+
+    def live_changed(self, *_):
+        self.live_panel.set_label(
+            "Live tint" if self.live_mode.get_selected() == 0 else "Live · On"
+        )
+        self.live_status.set_tooltip_text(None)
+        self.live_status.set_text("Temporary tint while Glowdesk is open")
+        self.live_tick()
+
+    def live_tick(self):
+        mode = live.MODES[self.live_mode.get_selected()]
+        if (
+            mode != "Off"
+            and not self.busy
+            and not self.live_pending
+            and self.live_panel.get_visible()
+        ):
+            self.live_pending = True
+            threading.Thread(target=self.live_transfer, args=(mode,), daemon=True).start()
+        return True
+
+    def live_transfer(self, mode):
+        try:
+            with self.io_lock:
+                result = live.send(devices.discover().get("Keyboard"), mode)
+            error = False
+        except OSError as exc:
+            result, error = str(exc), True
+        GLib.idle_add(self.live_result, mode, result, error)
+
+    def live_result(self, mode, message, error):
+        self.live_pending = False
+        if mode == live.MODES[self.live_mode.get_selected()]:
+            if error:
+                self.live_mode.set_selected(0)
+                self.message.set_text(message)
+            self.live_status.set_text(message)
+            self.live_status.set_tooltip_text(message)
+
     def open_mixer(self, *_):
         self.mixer = EffectMixer(self)
         self.mixer.present()
 
     def load_controls(self, scene, mouse):
+        self.design = scene.studio
         self.mouse_override = mouse
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
@@ -842,6 +942,7 @@ class Editor(Gtk.ApplicationWindow):
                 self.effect.get_selected_item().get_string(),
                 int(self.speed.get_value()),
                 self.mouse_override,
+                self.design,
             )
         except ValueError:
             self.message.set_text("Enter a color such as #FF69B4.")
@@ -851,7 +952,13 @@ class Editor(Gtk.ApplicationWindow):
             color = Gdk.RGBA()
             color.parse(self.current.color)
             self.color.set_rgba(color)
-            self.speed.set_sensitive(self.current.effect != "Solid")
+            self.standard.set_visible(self.design is None)
+            self.design_title.set_visible(self.design is not None)
+            if self.design:
+                self.design_title.set_text(
+                    f"Studio · {self.design.pattern}  /  {self.design.overlay}"
+                )
+            self.speed.set_sensitive(self.design is not None or self.current.effect != "Solid")
             effect = EFFECTS[self.current.effect]
             self.effect_label.set_text("KEYBOARD" if self.current.mouse else "EFFECT")
             if self.current.mouse:
@@ -860,7 +967,9 @@ class Editor(Gtk.ApplicationWindow):
                 )
                 self.mix.set_label("Edit mix")
             else:
-                self.hint.set_text(effect.hint)
+                self.hint.set_text(
+                    f"Mouse · {self.current.mouse_effect().mode}" if self.design else effect.hint
+                )
                 self.mix.set_label("Mix effects")
             self.color.set_sensitive(not effect.automatic)
             self.hex.set_sensitive(not effect.automatic)
@@ -877,6 +986,21 @@ class Editor(Gtk.ApplicationWindow):
         found = devices.discover()
         ready = self.valid and not self.busy
         can_save = self.valid and not self.busy and not self.read_only
+        self.studio_button.set_sensitive(
+            self.valid and not self.busy and self.controls.get_sensitive()
+        )
+        keyboard = found.get("Keyboard")
+        record = self.applied.get("Keyboard")
+        can_tint = bool(
+            keyboard
+            and keyboard.studio
+            and keyboard.status == "Ready"
+            and record
+            and record[1].studio
+        )
+        self.live_panel.set_visible(can_tint)
+        if not can_tint:
+            self.live_mode.set_selected(0)
         self.mix.set_sensitive(self.valid and not self.busy)
         self.new_profile.set_sensitive(can_save)
         can_manage = self.custom and not self.busy and not self.read_only
@@ -894,8 +1018,10 @@ class Editor(Gtk.ApplicationWindow):
             else:
                 status.set_text(state)
             needs_access = state == "Needs USB access"
-            if device and not device.supports(self.current) and device.node:
-                status.set_text("Needs firmware v2")
+            if device and device.node and not needs_access and not device.supports(self.current):
+                status.set_text(
+                    "Studio needs v3" if self.current.studio else "Needs firmware v2 or newer"
+                )
                 action.set_label("Setup help")
                 action.set_sensitive(not self.busy)
                 ready = False
@@ -952,7 +1078,10 @@ class Editor(Gtk.ApplicationWindow):
         found = devices.discover()
         targets = [found.get(name) for name in names]
         expected = "Needs USB access" if grant else "Ready"
-        if any(not d or d.status != expected or not d.supports(self.current) for d in targets):
+        if any(
+            not d or d.status != expected or (not grant and not d.supports(self.current))
+            for d in targets
+        ):
             self.refresh()
             return
         self.busy = True
@@ -995,7 +1124,8 @@ class Editor(Gtk.ApplicationWindow):
                         "Access granted until unplugged. Choose Apply to change the lighting."
                     )
                 else:
-                    results.append(devices.apply(device, scene))
+                    with self.io_lock:
+                        results.append(devices.apply(device, scene))
                     successful.append(device.name)
             except (OSError, subprocess.SubprocessError) as error:
                 results.append(f"{device.name} — {error}")

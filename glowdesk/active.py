@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from .devices import keyboard_report
 from .lighting import EFFECTS, Scene, write_json
+from .studio import decode, encode
 
 
 def load_applied(path):
@@ -44,8 +45,21 @@ def resolve(scenes, applied, connected, live):
         if "Keyboard" in applied:
             candidates.append(applied["Keyboard"])
         candidates.extend(scenes.items())
+        if len(live) == 48:
+            try:
+                design, brightness, speed = decode(live)
+            except ValueError:
+                return None, None, "Keyboard returned invalid Studio settings."
+            for name, scene in candidates:
+                if (
+                    scene.studio is not None
+                    and encode(scene.studio, scene.brightness, scene.speed) == live
+                ):
+                    return name, scene, "Keyboard · live settings"
+            snapshot = Scene(design.colors[0], brightness, speed=speed, studio=design)
+            return "Keyboard", snapshot, "Keyboard · live settings"
         for name, scene in candidates:
-            if keyboard_report(scene)[4:9] == live:
+            if scene.studio is None and keyboard_report(scene)[4:9] == live:
                 return name, scene, "Keyboard · live settings"
         mode, h, s, v, speed = live
         effect = next((name for name, spec in EFFECTS.items() if spec.keyboard == mode), None)
