@@ -13,3 +13,10 @@ button.primary:hover { background: #ffbfdf; }
 scale highlight { background-color: #ffa3cf; }
 scale trough { background-color: #393948; }
 scale slider { background: #fff3fa; }
+.profile-row { min-width: 365px; padding: 5px 4px; }
+.profile-name { color: #f4f3fa; }
+.selected-badge, .keyboard-badge, .mouse-badge { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 6px; }
+.selected-badge { color: #ffb3d9; background: #51253d; }
+.keyboard-badge { color: #91e3ff; background: #143c4e; }
+.mouse-badge { color: #b6f4cd; background: #204337; }
+button.help-button { font-weight: 800; border-radius: 50%; min-width: 36px; padding: 0; }

@@ -81,9 +81,19 @@ PRESETS = {
 
 
 def library(path: Path):
-    # Saved edits win, including a user-defined scene sharing a preset name.
+    # Older releases allowed overwriting presets. Keep those edits as user copies.
     saved = load(path)
-    return saved | {name: scene for name, scene in PRESETS.items() if name not in saved}
+    scenes = {}
+    for name, scene in saved.items():
+        if name in PRESETS and scene != PRESETS[name]:
+            base = name
+            name = f"{base} (custom)"
+            number = 2
+            while name in saved or name in scenes:
+                name = f"{base} (custom {number})"
+                number += 1
+        scenes[name] = scene
+    return scenes | {name: scene for name, scene in PRESETS.items() if name not in scenes}
 
 
 def load(path: Path):

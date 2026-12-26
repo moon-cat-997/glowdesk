@@ -21,17 +21,19 @@ Open **Glowdesk** from your applications menu. You can remove the extracted fold
 1. Connect the Model O Wireless by **USB cable** (258A:2011). Its wireless receiver is unsupported. The mouse works independently of keyboard setup.
 2. Connect the **GMMK 2 96% ANSI** (320F:504B) normally. Open **Keyboard setup** before touching the cable. If you see **Keyboard ready**, skip the firmware steps.
 3. Pick a profile from the searchable menu. Try **Northern lights**, **Perseid** or **Ink drops**. The preview simulates keystrokes for Ripple and never captures your typing.
-4. Choose **Save to device** on one card or **Save to both**. Saving to both performs two independent writes. Review each result. **Save profile** updates the selected profile on the laptop.
+4. Choose **Apply to keyboard**, **Apply to mouse** or **Apply to both**. Applying to both performs two independent writes. Review each result. Click **?** for help.
 
 ### Create your own profile
 
-Choose a starting profile and adjust its color, effect, brightness and speed. Click **New profile**, enter a unique name and choose **Create profile**. Your copy is selected automatically and stays in the searchable menu after restarting. The original stays unchanged.
+Search by any part of a profile name, in any capitalization. **Selected** marks the preview. **Keyboard** and **Mouse** mark the profiles active on each device according to Glowdesk. Both badges can appear on one row. An **earlier** label means the device received an older version of that profile.
+
+Built-in profiles are read-only. Choose a starting profile, click **New from selected**, enter a unique name and choose **Create profile**. Your editable copy opens automatically. Adjust the lighting and click **Save profile** to keep the edits on your computer. Applying lighting is a separate step.
 
 At startup Glowdesk requests the keyboard's live lighting settings and matches them to a profile when possible. The updated v2 firmware supports this query. Earlier v2 firmware ignores it. The mouse integration cannot read back lighting.
 
 When live settings are unavailable, Glowdesk previews the most recent successful device save among connected devices, or the most recent save if both are offline. It tracks each device separately in `applied.json` alongside your profiles. A preview, local edit, failed write or access grant never counts as a device save. Without history or a live response, the first profile is a preview only. **Device settings** shows a snapshot if the original profile changed. Startup never applies lighting.
 
-Use **Save profile** for later edits to the selected profile. To apply the preview to hardware, use **Save to device** or **Save to both** separately. Named customizations take precedence over built-ins.
+If you customized a built-in profile in an older version, its edits appear in a separate custom copy.
 
 ### One-time keyboard setup
 

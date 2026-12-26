@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from unittest.mock import patch
 
 import cairo
@@ -22,16 +23,19 @@ def check_search(dropdown, names):
     entry = next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.SearchEntry))
     view = next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.ListView))
     for query, expected in (
+        ("CYBERPUNK", ["Cyberpunk Neon"]),
         ("nEoN", ["Cyberpunk Neon"]),
         ("dust", ["Diamond dust"]),
         ("missing123", []),
         ("", names),
     ):
         entry.set_text(query)
-        loop = ui.GLib.MainLoop()
-        ui.GLib.timeout_add(300, loop.quit)
-        loop.run()
-        assert [item.get_string() for item in view.get_model()] == expected, query
+        deadline = monotonic() + 2
+        while [item.get_string() for item in view.get_model()] != expected:
+            assert monotonic() < deadline, query
+            loop = ui.GLib.MainLoop()
+            ui.GLib.timeout_add(30, loop.quit)
+            loop.run()
     next(w for w in descendants(dropdown) if isinstance(w, ui.Gtk.Popover)).popdown()
 
 
@@ -52,11 +56,52 @@ with TemporaryDirectory() as folder:
     assert "Cyberpunk Neon" in editor.scenes
     editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
     assert editor.current == neon
+    assert not editor.store.get_sensitive()
+    assert not editor.brightness.is_sensitive()
+    assert not editor.hex.is_sensitive()
+    assert not editor.effect.is_sensitive()
+    editor.store_profile()
+    assert not ui.CONFIG.exists()
     reopened = ui.Editor(app)
     assert reopened.current == ui.Scene()
     reopened.close()
     assert not ui.CONFIG.exists()
-    editor.profiles.set_selected(0)
+    editor.finish("OK", ["Keyboard"], "Cyberpunk Neon", neon)
+    editor.finish("OK", ["Mouse"], "Ice", ui.Scene("#65DFFF"))
+    editor.profiles.set_selected(list(editor.scenes).index("Diamond dust"))
+    editor.profiles.activate()
+    ui.GLib.timeout_add(300, loop.quit)
+    loop.run()
+    rows = [w for w in descendants(editor.profiles) if w.has_css_class("profile-row")]
+
+    def badges(name):
+        row = next(row for row in rows if row.get_first_child().get_text() == name)
+        return [
+            w.get_text()
+            for w in descendants(row)
+            if isinstance(w, ui.Gtk.Label) and w.get_visible()
+        ]
+
+    assert "Keyboard" in badges("Cyberpunk Neon") and "Mouse" not in badges("Cyberpunk Neon")
+    assert "Mouse" in badges("Ice") and "Keyboard" not in badges("Ice")
+    assert "Selected" in badges("Diamond dust")
+    assert editor.sync.get_label() == "Apply to both"
+    assert editor.help_button.get_label() == "?"
+    assert not editor.controls.get_sensitive()
+    next(w for w in descendants(editor.profiles) if isinstance(w, ui.Gtk.Popover)).popdown()
+    editor.finish("OK", ["Mouse"], "Cyberpunk Neon", neon)
+    editor.profiles.set_selected(list(editor.scenes).index("Cyberpunk Neon"))
+    editor.profiles.activate()
+    ui.GLib.timeout_add(300, loop.quit)
+    loop.run()
+    rows = [w for w in descendants(editor.profiles) if w.has_css_class("profile-row")]
+    assert set(badges("Cyberpunk Neon")) == {"Cyberpunk Neon", "Selected", "Keyboard", "Mouse"}
+    next(w for w in descendants(editor.profiles) if isinstance(w, ui.Gtk.Popover)).popdown()
+    editor.new_profile.emit("clicked")
+    editor.creator.name.set_text("Neon copy")
+    editor.creator.create.emit("clicked")
+    assert editor.current == neon and editor.brightness.is_sensitive()
+    assert editor.profiles.get_selected_item().get_string() == "Neon copy"
     editor.hex.set_text("#010203")
     editor.effect.set_selected(1)
     editor.brightness.set_value(40)
@@ -125,5 +170,6 @@ with TemporaryDirectory() as folder:
     existing.close()
     ui.save(ui.CONFIG, {"Cyberpunk Neon": ui.Scene("#00CCFF")})
     customized = ui.Editor(app)
-    assert customized.current.color == "#00CCFF"
+    assert customized.scenes["Cyberpunk Neon"] == neon
+    assert customized.scenes["Cyberpunk Neon (custom)"].color == "#00CCFF"
     customized.close()

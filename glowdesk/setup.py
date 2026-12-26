@@ -75,7 +75,7 @@ GUIDANCE = {
     ),
     State.READY: (
         "Keyboard ready",
-        "Choose a color and click Save to device on the keyboard card. No firmware installation is needed. Save profile keeps a copy on this laptop.",
+        "Choose a color and click Apply to keyboard. No firmware installation is needed. Save profile keeps a copy on this laptop.",
     ),
 }
 

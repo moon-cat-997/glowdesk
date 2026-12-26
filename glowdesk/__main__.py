@@ -6,7 +6,7 @@ from pathlib import Path
 import gi
 
 from . import active, devices, preview, setup, update
-from .lighting import EFFECTS, Scene, library, save
+from .lighting import EFFECTS, PRESETS, Scene, library, save
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -58,6 +58,49 @@ def profile_dropdown():
     if hasattr(dropdown, "set_search_match_mode"):
         dropdown.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
     return dropdown
+
+
+def profile_rows(dropdown, applied, scenes):
+    """Keep searchable names independent of the status badges in the popup."""
+    factory = Gtk.SignalListItemFactory()
+
+    def bind(_, item):
+        name = item.get_item().get_string()
+        title = label(name, "profile-name", True)
+        title.set_max_width_chars(25)
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_tooltip_text(name)
+        selected = label("Selected", "selected-badge")
+        keyboard = label("Keyboard", "keyboard-badge")
+        mouse = label("Mouse", "mouse-badge")
+        row = box(title, selected, keyboard, mouse, css="profile-row", spacing=6)
+
+        def update_row(*_):
+            current = dropdown.get_selected_item()
+            selected.set_visible(current is not None and current.get_string() == name)
+            for device, badge in (("Keyboard", keyboard), ("Mouse", mouse)):
+                record = applied.get(device)
+                badge.set_visible(bool(record and record[0] == name))
+                if record:
+                    exact = record[1] == scenes.get(name)
+                    badge.set_text(device if exact else f"{device} · earlier")
+                    badge.set_tooltip_text(
+                        f"Active on {device.lower()} according to Glowdesk"
+                        if exact
+                        else f"The {device.lower()} uses a previous version of this profile."
+                    )
+
+        row.connect("map", update_row)
+        row.selection_handler = dropdown.connect("notify::selected", update_row)
+        update_row()
+        item.set_child(row)
+
+    def unbind(_, item):
+        dropdown.disconnect(item.get_child().selection_handler)
+
+    factory.connect("bind", bind)
+    factory.connect("unbind", unbind)
+    return factory
 
 
 def slider():
@@ -220,7 +263,7 @@ class ProfileCreator(Gtk.Window):
 
     def __init__(self, editor):
         super().__init__(
-            title="New profile",
+            title="New profile from selection",
             transient_for=editor,
             modal=True,
             destroy_with_parent=True,
@@ -243,7 +286,8 @@ class ProfileCreator(Gtk.Window):
         controls = box(Gtk.Box(hexpand=True), button("Cancel", lambda _: self.close()), self.create)
         self.set_child(
             box(
-                label("CURRENT PREVIEW", "section"),
+                label("COPY FROM", "section"),
+                label(editor.profiles.get_selected_item().get_string(), "heading"),
                 label(summary),
                 self.name,
                 self.feedback,
@@ -283,10 +327,10 @@ class Editor(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Glowdesk", default_width=850)
         self.current = Scene()
         self.busy = False
-        self.message = label("Preview only. Save to a device to change its lighting.")
+        self.message = label("Preview only. Apply to a device to change its lighting.")
         self.message.set_wrap(True)
         self.read_only = False
-        self.new_profile = button("New profile", self.open_creator, True)
+        self.new_profile = button("New from selected", self.open_creator, True)
         self.profiles = profile_dropdown()
         self.store = button("Save profile", self.store_profile)
         try:
@@ -302,24 +346,34 @@ class Editor(Gtk.ApplicationWindow):
         found = devices.discover()
         live = devices.read_keyboard(found.get("Keyboard"))
         name, snapshot, source = active.resolve(self.scenes, self.applied, found, live)
+        if live is not None:
+            if snapshot:
+                self.applied["Keyboard"] = (name, snapshot)
+            else:
+                self.applied.pop("Keyboard", None)
         self.snapshot = None
         names = list(self.scenes)
         if snapshot and self.scenes.get(name) != snapshot:
             self.snapshot = snapshot
             names.insert(0, "Device settings")
+        self.profiles.set_list_factory(profile_rows(self.profiles, self.applied, self.scenes))
         self.profiles.set_model(Gtk.StringList.new(names))
         if snapshot and not self.snapshot:
             self.profiles.set_selected(names.index(name))
         self.profiles.connect("notify::selected", self.select_profile)
         self.guide_button = button("Keyboard setup", self.open_guide)
+        self.help_button = button("?", self.help)
+        self.help_button.set_tooltip_text("Help")
+        self.help_button.add_css_class("help-button")
         header = box(
             label("Glowdesk", "title", True),
             self.guide_button,
-            button("Help", self.help),
+            self.help_button,
             self.profiles,
             self.new_profile,
             self.store,
         )
+        self.profile_type = label("")
         self.stage = Gtk.DrawingArea(content_height=202, hexpand=True)
         self.stage.set_draw_func(preview.draw, self)
         self.color = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
@@ -347,12 +401,13 @@ class Editor(Gtk.ApplicationWindow):
             vertical=True,
             css="card",
         )
+        self.controls = controls
         self.actions = {}
         cards = box()
         for name, title in (("Keyboard", "GMMK 2  ·  96%"), ("Mouse", "Model O Wireless")):
             status = label("Checking USB…")
             action = button(
-                "Save",
+                "Apply",
                 lambda btn, key=name: self.device_action(key, btn),
             )
             self.actions[name] = (status, action)
@@ -361,13 +416,13 @@ class Editor(Gtk.ApplicationWindow):
             card.set_hexpand(True)
             cards.append(card)
         cards.set_homogeneous(True)
-        self.sync = button("Save to both", lambda _: self.send(list(self.actions)), True)
+        self.sync = button("Apply to both", lambda _: self.send(list(self.actions)), True)
         self.message.set_hexpand(True)
         self.message.set_max_width_chars(65)
         layout = box(
             header,
             box(
-                label("LIGHTING PREVIEW", "section"),
+                box(label("LIGHTING PREVIEW", "section", True), self.profile_type),
                 self.stage,
                 vertical=True,
                 css="stage",
@@ -395,8 +450,8 @@ class Editor(Gtk.ApplicationWindow):
             message="Using Glowdesk",
             detail=(
                 "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
-                "2. Pick a preset or enter a hex color. Speed increases to the right. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
-                "3. New profile saves the current preview under a unique name. Save profile updates the selected profile. Grant access authorizes one lighting interface until unplugged. Save to device changes hardware. Save to both writes each separately.\n\n"
+                "2. Search by any part of a profile name. Selected marks the preview. Keyboard and Mouse show the last applied profiles separately. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
+                "3. Built-in profiles are locked. New from selected creates an editable copy. Save profile keeps changes on your computer. Apply to keyboard, Apply to mouse or Apply to both changes lighting.\n\n"
                 "4. Startup uses live keyboard settings when available, otherwise the last successful device save. Previewing a profile does not activate it. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
                 "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
             ),
@@ -428,6 +483,20 @@ class Editor(Gtk.ApplicationWindow):
             if self.snapshot and self.profiles.get_selected() == 0
             else self.scenes[name]
         )
+        locked = name in PRESETS or (
+            self.snapshot is not None and self.profiles.get_selected() == 0
+        )
+        self.profile_type.set_text(
+            "Built-in · Read only"
+            if name in PRESETS
+            else "Device settings · Read only"
+            if locked
+            else "Custom profile"
+        )
+        self.controls.set_sensitive(not locked)
+        self.controls.set_tooltip_text(
+            "Choose New from selected to edit a copy." if locked else None
+        )
         self.hex.set_text(scene.color)
         self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
@@ -439,16 +508,20 @@ class Editor(Gtk.ApplicationWindow):
         self.creator.present()
 
     def store_profile(self, *_):
+        if not self.store.get_sensitive():
+            return
         try:
             self.persist(self.profiles.get_selected_item().get_string())
         except OSError as error:
             self.message.set_text(str(error))
 
     def persist(self, name):
+        if name in PRESETS or self.read_only:
+            raise PermissionError("This profile is read-only. Choose New from selected.")
         scenes = {**self.scenes, name: self.current}
         save(CONFIG, scenes)
         new = name not in self.scenes
-        self.scenes = scenes
+        self.scenes[name] = self.current
         if new:
             model = self.profiles.get_model()
             model.append(name)
@@ -461,13 +534,13 @@ class Editor(Gtk.ApplicationWindow):
         if self.hex.get_text().upper() != value:
             self.hex.set_text(value)
 
-    def preview_message(self, fallback="Preview only. Save to a device to change its lighting."):
+    def preview_message(self, fallback="Preview only. Apply to a device to change its lighting."):
         keyboard = self.applied.get("Keyboard")
         if keyboard and keyboard == self.applied.get("Mouse"):
             name, scene = keyboard
             if scene == self.current:
                 return f"Matches “{name}”, last applied to both devices."
-            return f"Both devices last used “{name}”. Click Save to both to apply this preview."
+            return f"Both devices last used “{name}”. Choose Apply to both to change both devices."
         return fallback
 
     def update(self, *_):
@@ -501,8 +574,9 @@ class Editor(Gtk.ApplicationWindow):
         ready = self.valid and not self.busy
         can_save = self.valid and not self.busy and not self.read_only
         self.new_profile.set_sensitive(can_save)
-        self.store.set_sensitive(
-            can_save and not (self.snapshot and self.profiles.get_selected() == 0)
+        self.store.set_sensitive(can_save and self.controls.get_sensitive())
+        self.store.set_tooltip_text(
+            None if self.controls.get_sensitive() else "Copy this profile to edit it."
         )
         for name, (status, action) in self.actions.items():
             device = found.get(name)
@@ -526,7 +600,7 @@ class Editor(Gtk.ApplicationWindow):
                 action.set_sensitive(not self.busy)
                 ready = False
                 continue
-            action.set_label("Grant access" if needs_access else "Save to device")
+            action.set_label("Grant access" if needs_access else f"Apply to {name.lower()}")
             action.set_sensitive(
                 not self.busy and (needs_access or (self.valid and state == "Ready"))
             )
@@ -578,7 +652,9 @@ class Editor(Gtk.ApplicationWindow):
                         check=True,
                         timeout=90,
                     )
-                    results.append("Access granted until unplugged. Click Save to device.")
+                    results.append(
+                        "Access granted until unplugged. Choose Apply to change the lighting."
+                    )
                 else:
                     results.append(devices.apply(device, scene))
                     successful.append(device.name)

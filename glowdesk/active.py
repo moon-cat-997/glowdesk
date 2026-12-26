@@ -59,4 +59,4 @@ def resolve(scenes, applied, connected, live):
             return (*applied[device], f"{device} · last applied by Glowdesk")
     if applied:
         return (*next(reversed(applied.values())), "Last applied by Glowdesk · devices offline")
-    return None, None, "Preview only. Save to a device to remember its settings."
+    return None, None, "Preview only. Apply to a device to remember its settings."
