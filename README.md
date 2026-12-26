@@ -1,33 +1,72 @@
 # Glowdesk
 
-A Linux lighting editor for the Glorious GMMK 2 96% ANSI and the Model O Wireless connected by cable. The app uses GTK 4.10+ and Linux hidraw on x86-64. No daemon or OpenRGB installation is required.
+Control a Glorious GMMK 2 96% ANSI keyboard and a wired Model O Wireless from Linux. Preview 21 lighting profiles, customize colors and speed, then save effects to hardware. The app can close after saving. There is no background animation process.
 
-## Run
+## Install from GitHub
 
-On Manjaro, install Python 3.11+, python-gobject, python-cairo, gtk4, acl and polkit. Start with `./run.sh`. Run `./install-launcher.sh` to add Glowdesk to the current user’s application menu. Rerun that script if you move this directory.
+Choose **Code → Download ZIP**, extract the archive and open a terminal in the extracted folder. A Git clone works too. Close any older Glowdesk window, then run this as your normal desktop user.
 
-1. Choose a profile or enter a six-digit hex color. Select Solid or Breathe, then adjust brightness and speed. The preview is approximate. Effect timing depends on each device.
-2. **Save profile** stores the current scene in `$XDG_CONFIG_HOME/glowdesk/profiles.json` (normally `~/.config/glowdesk/profiles.json`). Enter a new name for a separate profile. Reusing a name replaces that profile.
-3. **Grant access** asks the desktop to run setfacl for the selected lighting interface. This grants your user read/write access until unplugged. Keep the device connected during authorization. The app itself runs unprivileged.
-4. **Save to device** writes the scene. **Save to both** issues two independent saves. Each can succeed or fail separately. Launching, connecting and previewing never apply lighting.
+```sh
+bash install.sh
+```
 
-### Mouse
+Open **Glowdesk** from your applications menu. You can remove the extracted folder. Run the same command from a newer checkout to update. Existing profiles and backups live outside the installed app.
 
-Connect the Model O Wireless directly by USB cable, including through a hub (258A:2011). The wireless receiver is unsupported. Saving sets lighting mode and both wired and battery brightness. Successful transfer does not prove retention. Close Glowdesk, reconnect the mouse and inspect the lighting to confirm. A battery sleep state may switch off LEDs.
+- Tested on Manjaro x86-64. The installer can request missing dependencies via pacman, apt or dnf. Requires Python 3.11+, GTK 4.10+, PyGObject with Cairo, a C compiler, libusb development headers, polkit and acl. No QMK toolchain or Windows software is required to install.
+- The optional USB rule uses sudo to grant the active desktop user access to the two lighting interfaces on reconnect. Review [70-glowdesk.rules](70-glowdesk.rules) first. Unplug and reconnect the devices once after enabling it. Otherwise **Grant access** in the app requests temporary access to the selected interface.
+- For a fully local installation when dependencies are present, run `bash install.sh --local`. This skips package management and system rules. The launcher runs `~/.local/share/glowdesk/app/run.sh` by default. Installation never writes to either peripheral.
 
-### Keyboard
+## First session
 
-Open **Keyboard setup** in the header at any time, even with the keyboard unplugged. The guide reads USB status once per second. It covers the factory Spacebar + B reconnect sequence, temporary loss of typing, bootloader detection, access grants, recovery and normal operation. It never writes firmware. A generic WB32 bootloader cannot identify the exact board on its own.
+1. Connect the Model O Wireless by **USB cable** (258A:2011). Its wireless receiver is unsupported. The mouse works independently of keyboard setup.
+2. Connect the **GMMK 2 96% ANSI** (320F:504B) normally. Open **Keyboard setup** before touching the cable. If you see **Keyboard ready**, skip the firmware steps.
+3. Pick a profile from the searchable menu. Try **Northern lights**, **Perseid** or **Ink drops**. The preview simulates keystrokes for Ripple and never captures your typing.
+4. Choose **Save to device** on one card or **Save to both**. Saving to both performs two independent writes. Review each result. **Save profile** keeps a named copy on the laptop. Reusing a name replaces that profile. Named customizations take precedence over built-ins.
 
-The factory firmware does not implement Glowdesk commands. The matching QMK target is [gmmk/gmmk2/p96/ansi](https://github.com/qmk/qmk_firmware/tree/6edd6171afbf32db7149817868f47aadf6259ebe/keyboards/gmmk/gmmk2/p96/ansi) (320F:504B, WB32F3G71). Verify the physical ANSI layout with horizontal Enter, model and controller revision before flashing. Obtain the appropriate stock recovery image first. Flashing replaces factory behavior and can erase profiles. Glowdesk does not flash devices.
+### One-time keyboard setup
 
-The custom keymap starts with hot pink on a fresh QMK configuration. It retains QMK's Fn layer including brightness on Fn + Up/Down, hue on Fn + Z/X and effects on Fn + Left/Right. **Fn + Esc enters the bootloader.** Stock CORE shortcuts and profiles do not transfer.
+Only proceed with the **96% ANSI model** with horizontal Enter and WB32F3G71 controller. ISO, 65%, other controllers and other GMMK versions are unsupported. Check the [manufacturer's guide and factory recovery image](https://www.gloriousgaming.com/blogs/guides-resources/gmmk-2-qmk-installation-guide) before proceeding. A firmware change replaces factory functionality, can erase keyboard settings and can interrupt typing. Have another keyboard available for system prompts. Use stable USB power.
 
-The dedicated raw HID collection uses page FF60 and usage 47. A 32-byte GLW1 request contains effect (1 solid or 2 breathing), hue, saturation, value, speed and a 23-byte nonce. Firmware validates the command, applies the scene, flushes QMK RGB settings to nonvolatile storage and echoes the payload with ACK1. The acknowledgment confirms command handling. Verify retention with a power cycle.
+Keep **Keyboard setup** open and only one compatible board connected. Follow the instructions for the firmware already on your keyboard.
 
-### Monitor power
+| Current firmware | Action |
+| --- | --- |
+| Factory | Unplug only the keyboard. Hold Spacebar + B while reconnecting it to the same USB port. Release both keys. |
+| Glowdesk v1 | Solid and Breathe still work. Press Fn + Esc once to enter setup for the nine additional effects. |
+| Glowdesk v2 | Grant access if prompted. No update required. |
 
-Settings and continuous illumination are separate. The keyboard follows QMK's USB suspend policy. The Dell U2724DE can supply standby USB power through Other USB Charging, but a suspended device can still turn its LEDs off. Test by saving, unplugging the laptop upstream cable, waiting for standby and reconnecting. Check both the standby appearance and the restored color. Neither requires an auto-start app when hardware storage works.
+The updater accepts the tested 0x3A50A980 chip with 128 KiB flash and 28 KiB RAM. The WB32 bootloader temporarily stops typing. It cannot identify the keyboard model by itself. Verify your model, tick the confirmation and choose **Back up and install v2**. Approve the separate confirmation and USB prompt. Leave the monitor and keyboard powered and connected until the updater finishes. It checks the bundled image, tracks the same physical port, backs up the 96 KiB application region, checks its board identifiers and verifies the written bytes before restarting. A backup does not include settings in external storage.
+
+If you entered setup accidentally, reconnect without holding keys **before starting a write**. If an update fails, read the status first. Do not interrupt an ongoing write. Once stopped, use the official recovery instructions linked above if the board cannot boot. A missing or unrecognized backup blocks the installer. It does not disable controller read protection.
+
+## Effect library
+
+| Effect | Keyboard | Mouse | Try |
+| --- | --- | --- | --- |
+| Solid | Steady light | Steady light | Cyberpunk Neon, Late shift |
+| Breathe | Gentle pulse | Gentle pulse | Twilight, Moonlit jade |
+| Aurora | Folding bands sweep through neighboring hues | Two-color fade | Northern lights, Orchid veil |
+| Embers | Random-looking sparks rise and fall independently | Two-color fade | Solar flare, Firefly garden |
+| Sonar | Rings expand outward from the center | Pulse | Deep sonar, Red alert |
+| Starfield | Scattered lights glint white | Two-color fade | Perseid, Diamond dust |
+| Tideline | Diagonal crests move through a gradient | Two-color fade | Lagoon, Peach surf |
+| Ripple | Each keypress launches a wave | Pulse | Ink drops, Laser keys |
+| Rainbow | Horizontal spectrum | Rainbow wave | Prism express |
+| Spectrum | All keys shift hue together | Spectrum cycle | Slow spectrum |
+| Spiral | Rotating color vortex | Wave | Kaleidoscope |
+
+Rainbow, Spectrum and Spiral use automatic colors. Other effects use the selected color. Both controllers render their own animations. Timing and physical LED colors can differ from the preview and each other. See [effect research and source links](docs/effects-research.md).
+
+## Troubleshooting
+
+- **Mouse missing** — connect its USB data cable directly and check for 258A:2011 with `lsusb`. Avoid running a second lighting utility while saving.
+- **Keyboard setup is waiting** — reconnect normally, wait for detection, then enter setup on the same port. Only the installed copy includes the compiled updater.
+- **No new effects** — close the running app and reopen it from Applications. On v1, the keyboard card offers **Setup help** for effects that require v2.
+- **Permission denied** — ensure your desktop session has a polkit authentication agent. Never start the entire app with sudo.
+- **Lights turn off when disconnected** — storing a scene and powering LEDs are separate. QMK honors USB suspend. On a Dell U2724DE, enable Other USB Charging in standby. The mouse can enter battery sleep. Check retention after reconnecting.
+- **Keyboard controls** — Fn + ↑/↓ changes brightness, Fn + ←/→ moves between QMK effects, Fn + Z/X changes hue. Fn + Esc enters the bootloader.
+
+Profiles live in `~/.config/glowdesk/profiles.json` and backups in `~/.local/share/glowdesk/backups`. Standard XDG overrides apply. To uninstall, remove the `glowdesk/app` folder and `applications/io.glowdesk.Lighting.desktop` under your data directory. Remove `/etc/udev/rules.d/70-glowdesk.rules` only if you installed it. Uninstalling the desktop app leaves firmware and backups intact.
 
 ## Build and test
 
@@ -43,17 +82,18 @@ python -m venv .build-qmk/env
 ./build.sh
 ```
 
-The output is `gmmk_gmmk2_p96_ansi_glowdesk.bin`. The build replaces only the glowdesk keymap in this dedicated QMK checkout. Build tools and images are excluded from Git.
+The output is `gmmk_gmmk2_p96_ansi_glowdesk.bin`. The build refreshes `assets/glowdesk-v2.fw` and its checksum for packaging. The build replaces only the glowdesk keymap in this dedicated QMK checkout. The local toolchain, backups and raw .bin outputs stay outside Git.
 
 ```sh
-/usr/bin/python -m unittest -v
-G_DEBUG=fatal-warnings /usr/bin/python -m tests.ui_smoke
+bash tests/install.sh
+/usr/bin/python3 -m unittest -v
+G_DEBUG=fatal-warnings /usr/bin/python3 -m tests.ui_smoke
 ruff check glowdesk tests
 ruff format --check glowdesk tests
 ```
 
-The GTK smoke test requires a display. It uses a temporary profile file. The firmware image test runs when the binary exists. None of these tests write to a peripheral.
+The GTK smoke test requires a display. It uses a temporary profile file. The image test checks the bundled USB identifiers. The installer test uses an isolated home directory. None of these tests write to a peripheral.
 
 ## Credits
 
-GPL-2.0-or-later. Keyboard layout adapted from Glorious LLC's QMK default keymap. Mouse report format based on Matt Silva's [OpenRGB SinowealthGMOWController](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/be4e3c0f38e12f425b4c9a89775046df6ddb4f0f/Controllers/SinowealthController/SinowealthGMOWController). See LICENSE.
+Glowdesk is GPL-2.0-or-later. The [WB32 helper](vendor/wb32/README.md) is a separate Apache-2.0 program. The firmware is built from the pinned QMK revision above plus [our keymap and custom effects](firmware/). Keyboard layout adapted from Glorious LLC's QMK default keymap. Mouse report format based on Matt Silva's [OpenRGB SinowealthGMOWController](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/be4e3c0f38e12f425b4c9a89775046df6ddb4f0f/Controllers/SinowealthController/SinowealthGMOWController). See LICENSE.

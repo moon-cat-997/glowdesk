@@ -28,7 +28,7 @@ with TemporaryDirectory() as folder:
     assert editor.current == ui.Scene("#010203", 40, "Breathe")
     editor.profile.set_text("Testing")
     editor.store.emit("clicked")
-    assert ui.load(ui.CONFIG)["Testing"] == editor.current
+    assert ui.library(ui.CONFIG)["Testing"] == editor.current
     editor.hex.set_text("#X")
     assert not editor.sync.get_sensitive() and not editor.store.get_sensitive()
     editor.profiles.set_selected(0)
@@ -37,6 +37,10 @@ with TemporaryDirectory() as folder:
     ui.preview.draw(editor.stage, cairo.Context(surface), 760, 212, editor)
     assert any(surface.get_data())
     print("GTK controls, profile round trip and render passed")
+    for name, scene in ui.library(ui.CONFIG).items():
+        editor.profiles.set_selected(list(editor.scenes).index(name))
+        assert editor.current == scene, name
+        ui.preview.draw(editor.stage, cairo.Context(surface), 760, 212, editor)
     editor.guide_button.emit("clicked")
     guide = editor.guide
     assert guide.is_visible()
@@ -48,7 +52,7 @@ with TemporaryDirectory() as folder:
     guide.refresh()
     assert guide.state == ui.setup.current_state()
     guide.close()
-    print("Setup guide, all six status screens and live refresh passed")
+    print("Setup guide, all seven status screens and live refresh passed")
     editor.close()
     ui.save(ui.CONFIG, {"Office": ui.Scene("#113355")})
     existing = ui.Editor(app)

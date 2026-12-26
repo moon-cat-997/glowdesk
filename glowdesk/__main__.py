@@ -5,8 +5,8 @@ from pathlib import Path
 
 import gi
 
-from . import devices, preview, setup
-from .lighting import Scene, load, save
+from . import devices, preview, setup, update
+from .lighting import EFFECTS, Scene, library, save
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -48,7 +48,7 @@ def slider():
 
 
 class KeyboardGuide(Gtk.Window):
-    """A read-only help window. USB status follows reconnects while it is open."""
+    """Follow one physical port across a user-confirmed installation."""
 
     def __init__(self, parent):
         super().__init__(
@@ -59,6 +59,15 @@ class KeyboardGuide(Gtk.Window):
             default_width=560,
         )
         self.state = None
+        self.port = None
+        self.busy = False
+        self.confirm = Gtk.CheckButton(
+            label="I verified the 96% ANSI model and accept replacing its firmware."
+        )
+        self.confirm.connect("toggled", lambda _: self.refresh())
+        self.install_button = button("Back up and install v2", self.confirm_install, True)
+        self.report = self.paragraph()
+        self.connect("close-request", lambda *_: self.busy)
         self.heading = label("", "heading")
         self.detail = self.paragraph()
         self.section = label("", "heading")
@@ -69,6 +78,9 @@ class KeyboardGuide(Gtk.Window):
             box(self.heading, self.detail, vertical=True, css="card", spacing=6),
             self.section,
             *self.steps,
+            self.report,
+            self.confirm,
+            self.install_button,
             box(link, Gtk.Box(hexpand=True), button("Close", lambda _: self.close(), True)),
             vertical=True,
             spacing=16,
@@ -91,10 +103,85 @@ class KeyboardGuide(Gtk.Window):
         GLib.source_remove(self.monitor)
 
     def refresh(self):
+        if self.busy:
+            return True
         state = setup.current_state()
+        port = update.keyboard_port()
+        if port:
+            self.port = port
+        elif state == setup.State.MULTIPLE:
+            self.port = None
+        boot = state == setup.State.BOOTLOADER
+        self.confirm.set_visible(boot)
+        self.install_button.set_visible(boot)
+        if boot:
+            try:
+                update.target(self.port)
+                if not update.TOOL.is_file():
+                    raise OSError(
+                        "Open the installed app or run ./install.sh to prepare the updater."
+                    )
+                update.checked_image()
+            except OSError as error:
+                self.install_button.set_sensitive(False)
+                if state != self.state:
+                    self.report.set_text(
+                        f"{error} Connect normally first, then keep Setup open while entering the bootloader on the same port."
+                    )
+            else:
+                self.install_button.set_sensitive(self.confirm.get_active())
+        elif self.confirm.get_active():
+            self.confirm.set_active(False)
         if self.state != state:
+            if self.state == setup.State.BOOTLOADER and not self.report.get_text().startswith(
+                "Verified"
+            ):
+                self.report.set_text("")
             self.show_state(state)
         return True
+
+    def confirm_install(self, *_):
+        dialog = Gtk.AlertDialog(
+            message="Replace keyboard firmware?",
+            detail="This replaces the GMMK 2 96% ANSI firmware. Typing will pause. Do not unplug the keyboard or monitor until verification finishes.",
+            buttons=["Cancel", "Install v2"],
+            cancel_button=0,
+            default_button=0,
+        )
+        self.busy = True
+        dialog.choose(self, None, self.decide)
+
+    def decide(self, dialog, result):
+        try:
+            approved = dialog.choose_finish(result) == 1
+        except GLib.Error:
+            approved = False
+        if not approved:
+            self.busy = False
+            self.confirm.set_active(False)
+            return
+        self.get_child().set_sensitive(False)
+        self.get_transient_for().busy = True
+        threading.Thread(target=self.write_firmware, args=(self.port,)).start()
+
+    def write_firmware(self, port):
+        folder = Path(GLib.get_user_data_dir()) / "glowdesk" / "backups"
+        try:
+            backup = update.install(
+                port, folder, lambda text: GLib.idle_add(self.report.set_text, text)
+            )
+            message = f"Verified. Backup saved in {backup}. Wait for the keyboard to return."
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            message = f"{error} Check the connection and recovery guide before retrying."
+        GLib.idle_add(self.complete, message)
+
+    def complete(self, message):
+        self.get_transient_for().busy = False
+        self.get_child().set_sensitive(True)
+        self.busy = False
+        self.confirm.set_active(False)
+        self.refresh()
+        self.report.set_text(message)
 
     def show_state(self, state):
         self.state = state
@@ -119,19 +206,20 @@ class Editor(Gtk.ApplicationWindow):
         self.profiles = Gtk.DropDown()
         self.store = button("Save profile", self.store_profile)
         try:
-            self.scenes = load(CONFIG)
+            self.scenes = library(CONFIG)
         except (ValueError, OSError):
             self.scenes = {"Hot pink": Scene()}
             self.store.set_sensitive(False)
             self.read_only = True
             self.message.set_text(f"Cannot read {CONFIG}. Repair the file to enable saving.")
-        self.scenes.setdefault("Cyberpunk Neon", Scene("#FF00A8", 85))
+
         self.profiles.set_model(Gtk.StringList.new(list(self.scenes)))
         self.profiles.connect("notify::selected", self.select_profile)
         self.guide_button = button("Keyboard setup", self.open_guide)
         header = box(
             label("Glowdesk", "title", True),
             self.guide_button,
+            button("Help", self.help),
             self.profiles,
             self.profile,
             self.store,
@@ -140,7 +228,11 @@ class Editor(Gtk.ApplicationWindow):
         self.stage.set_draw_func(preview.draw, self)
         self.color = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
         self.hex = Gtk.Entry(width_chars=9, max_length=7)
-        self.effect = Gtk.DropDown.new_from_strings(["Solid", "Breathe"])
+        self.effect = Gtk.DropDown.new_from_strings(list(EFFECTS))
+        self.hint = label("", expand=True)
+        self.hint.set_wrap(True)
+        self.hint.set_max_width_chars(38)
+        self.profiles.set_enable_search(True)
         self.brightness, self.speed = slider(), slider()
         self.color.connect("notify::rgba", self.pick)
         self.hex.connect("changed", self.update)
@@ -154,6 +246,7 @@ class Editor(Gtk.ApplicationWindow):
                 self.hex,
                 label("EFFECT", "section"),
                 self.effect,
+                self.hint,
             ),
             box(label("Brightness"), self.brightness, label("Speed"), self.speed),
             vertical=True,
@@ -200,6 +293,19 @@ class Editor(Gtk.ApplicationWindow):
         self.animation = GLib.timeout_add(50, self.animate)
         self.connect("close-request", self.close_editor)
 
+    def help(self, *_):
+        dialog = Gtk.AlertDialog(
+            message="Using Glowdesk",
+            detail=(
+                "1. Connect the Model O Wireless by USB cable. For a stock GMMK 2 or Glowdesk v1, open Keyboard setup before reconnecting.\n\n"
+                "2. Pick a preset or enter a hex color. Speed increases to the right. Rainbow, Spectrum and Spiral use their own palettes. Ripple previews simulated keystrokes.\n\n"
+                "3. Save profile keeps a named copy on this computer. Grant access authorizes one lighting interface until unplugged. Save to device changes hardware. Save to both writes each separately.\n\n"
+                "4. The devices run independently. Effects may drift apart. USB standby or battery sleep can switch off LEDs. Test saved colors after reconnecting.\n\n"
+                "Missing access after reconnecting? Rerun the installer and accept its USB rule, or use Grant access again."
+            ),
+        )
+        dialog.show(self)
+
     def open_guide(self, *_):
         self.guide = KeyboardGuide(self)
         self.guide.present()
@@ -212,7 +318,7 @@ class Editor(Gtk.ApplicationWindow):
         return False
 
     def animate(self):
-        if self.current.effect == "Breathe" and self.is_visible():
+        if self.current.effect != "Solid" and self.is_visible():
             self.stage.queue_draw()
         return True
 
@@ -223,7 +329,7 @@ class Editor(Gtk.ApplicationWindow):
         scene = self.scenes[name]
         self.profile.set_text(name)
         self.hex.set_text(scene.color)
-        self.effect.set_selected(int(scene.effect == "Breathe"))
+        self.effect.set_selected(list(EFFECTS).index(scene.effect))
         self.speed.set_value(scene.speed)
         self.brightness.set_value(scene.brightness)
         self.update()
@@ -266,7 +372,11 @@ class Editor(Gtk.ApplicationWindow):
             color = Gdk.RGBA()
             color.parse(self.current.color)
             self.color.set_rgba(color)
-            self.speed.set_sensitive(self.current.effect == "Breathe")
+            self.speed.set_sensitive(self.current.effect != "Solid")
+            effect = EFFECTS[self.current.effect]
+            self.hint.set_text(effect.hint)
+            self.color.set_sensitive(not effect.automatic)
+            self.hex.set_sensitive(not effect.automatic)
             self.stage.queue_draw()
             if not self.busy and not self.read_only:
                 self.message.set_text("Preview only. Save to a device to change its lighting.")
@@ -281,6 +391,12 @@ class Editor(Gtk.ApplicationWindow):
             state = device.status if device else "Disconnected"
             status.set_text(state)
             needs_access = state == "Needs USB access"
+            if device and not device.supports(self.current) and device.node:
+                status.set_text("Needs firmware v2")
+                action.set_label("Setup help")
+                action.set_sensitive(not self.busy)
+                ready = False
+                continue
             if name == "Keyboard" and (not device or not device.node):
                 action.set_label("Setup help")
                 action.set_sensitive(not self.busy)
@@ -304,7 +420,7 @@ class Editor(Gtk.ApplicationWindow):
         found = devices.discover()
         targets = [found.get(name) for name in names]
         expected = "Needs USB access" if grant else "Ready"
-        if any(not d or d.status != expected for d in targets):
+        if any(not d or d.status != expected or not d.supports(self.current) for d in targets):
             self.refresh()
             return
         self.busy = True

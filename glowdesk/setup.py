@@ -11,6 +11,7 @@ class State(Enum):
     STOCK = auto()
     BOOTLOADER = auto()
     MULTIPLE = auto()
+    LEGACY = auto()
     ACCESS = auto()
     READY = auto()
 
@@ -39,6 +40,8 @@ def current_state():
     if state == State.STOCK:
         keyboard = discover().get("Keyboard")
         if keyboard and keyboard.node:
+            if not keyboard.extended:
+                return State.LEGACY
             return State.READY if keyboard.status == "Ready" else State.ACCESS
     return state
 
@@ -46,13 +49,17 @@ def current_state():
 GUIDE_URL = "https://www.gloriousgaming.com/blogs/guides-resources/gmmk-2-qmk-installation-guide"
 
 GUIDANCE = {
+    State.LEGACY: (
+        "Glowdesk v1 connected",
+        "Solid and Breathe work now. To unlock all keyboard effects, keep this window open and press Fn + Esc once to enter the bootloader. No update is needed for the mouse.",
+    ),
     State.ABSENT: (
         "Waiting for the keyboard",
         "Connect the keyboard normally first. If it stays disconnected, try a direct USB port on your laptop.",
     ),
     State.STOCK: (
         "Glowdesk controls unavailable",
-        "The keyboard is connected without the Glowdesk lighting interface. If it has factory firmware, follow the steps below to prepare for installation.",
+        "The keyboard is connected without the Glowdesk lighting interface. Keep this guide open and use the same port throughout installation. A laptop keyboard may be needed for authorization.",
     ),
     State.BOOTLOADER: (
         "WB32 bootloader detected",
@@ -74,7 +81,7 @@ GUIDANCE = {
 
 
 def instructions(state):
-    if state in (State.READY, State.ACCESS):
+    if state in (State.READY, State.ACCESS, State.LEGACY):
         return (
             "Using your keyboard",
             "Fn + ↑ / ↓ adjusts brightness. Fn + ← / → changes effects. Fn + Z / X changes hue.",
@@ -85,7 +92,7 @@ def instructions(state):
         return (
             "Before installation",
             "Check that you have the GMMK 2 96% ANSI with a horizontal Enter key. Keep a recovery image and another keyboard available.",
-            "This guide only checks USB status. Firmware installation requires a separate updater and may erase keyboard settings.",
+            "The updater backs up the keyboard, writes v2 and checks the result. Replacing firmware may erase settings and interrupt typing.",
             "Keep power connected during the entire write. After the updater restarts the board, this status changes automatically.",
         )
     return (

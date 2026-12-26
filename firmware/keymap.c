@@ -57,6 +57,15 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
     switch (data[4]) {
         case 1: effect = RGB_MATRIX_SOLID_COLOR; break;
         case 2: effect = RGB_MATRIX_BREATHING; break;
+        case 3: effect = RGB_MATRIX_CYCLE_LEFT_RIGHT; break;
+        case 4: effect = RGB_MATRIX_CYCLE_ALL; break;
+        case 5: effect = RGB_MATRIX_CYCLE_SPIRAL; break;
+        case 6: effect = RGB_MATRIX_SOLID_MULTISPLASH; break;
+        case 7: effect = RGB_MATRIX_CUSTOM_AURORA; break;
+        case 8: effect = RGB_MATRIX_CUSTOM_EMBERS; break;
+        case 9: effect = RGB_MATRIX_CUSTOM_SONAR; break;
+        case 10: effect = RGB_MATRIX_CUSTOM_STARFIELD; break;
+        case 11: effect = RGB_MATRIX_CUSTOM_TIDELINE; break;
         default: return;
     }
     rgb_matrix_enable_noeeprom();

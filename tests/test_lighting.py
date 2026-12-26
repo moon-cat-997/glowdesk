@@ -42,7 +42,7 @@ class LightingTests(unittest.TestCase):
     def test_never_route_to_stock_or_typing_interfaces(self):
         self.assertIsNone(identify("320F:504B", bytes.fromhex("06 01 ff 09 01 a1 01")))
         self.assertIsNone(identify("258A:2011", bytes.fromhex("05 01 09 02")))
-        self.assertEqual(identify("320F:504B", bytes.fromhex("06 60 ff 09 47 a1 01")), "Keyboard")
+        self.assertEqual(identify("320F:504B", bytes.fromhex("06 60 ff 09 48 a1 01")), "Keyboard")
         self.assertEqual(identify("258A:2011", bytes.fromhex("06 ff ff 09 00 a1 01")), "Mouse")
 
     def test_discovery_after_reconnect(self):
@@ -58,7 +58,7 @@ class LightingTests(unittest.TestCase):
             descriptor = endpoint / "report_descriptor"
             descriptor.write_bytes(bytes.fromhex("05 01 09 06"))
             self.assertIsNone(discover(root)["Keyboard"].node)
-            descriptor.write_bytes(bytes.fromhex("06 60 ff 09 47 a1 01"))
+            descriptor.write_bytes(bytes.fromhex("06 60 ff 09 48 a1 01"))
             self.assertEqual(discover(root)["Keyboard"].node, Path("/dev/hidraw21"))
             entry.rename(root / "hidraw5")
             self.assertEqual(discover(root)["Keyboard"].node, Path("/dev/hidraw5"))
@@ -70,12 +70,10 @@ class LightingTests(unittest.TestCase):
         self.assertEqual((cable[8], battery[8]), (0, 0))
 
     def test_firmware_interface_if_built(self):
-        image = Path("gmmk_gmmk2_p96_ansi_glowdesk.bin")
-        if not image.exists():
-            self.skipTest("Run bash build.sh to check the firmware image")
+        image = Path("assets/glowdesk-v2.fw")
         data = image.read_bytes()
         self.assertLessEqual(len(data), 96 * 1024)
         self.assertIn(bytes.fromhex("0f 32 4b 50"), data)
-        self.assertIn(bytes.fromhex("06 60 ff 09 47 a1 01"), data)
+        self.assertIn(bytes.fromhex("06 60 ff 09 48 a1 01"), data)
         self.assertIn(keyboard_report(Scene())[:4], data)
         self.assertIn(b"ACK1", data)

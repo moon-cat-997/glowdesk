@@ -6,4 +6,4 @@
 #define RGB_MATRIX_DEFAULT_SAT 149
 
 // Distinguish the Glowdesk endpoint from standard QMK, VIA and stock HID.
-#define RAW_USAGE_ID 0x47
+#define RAW_USAGE_ID 0x48

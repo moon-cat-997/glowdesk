@@ -18,7 +18,7 @@ class Scene:
     def __post_init__(self):
         if not isinstance(self.color, str) or not re.fullmatch("#[0-9a-fA-F]{6}", self.color):
             raise ValueError("Enter a hex color such as #FF69B4.")
-        if self.effect not in ("Solid", "Breathe"):
+        if not isinstance(self.effect, str) or self.effect not in EFFECTS:
             raise ValueError("Unknown lighting effect.")
         for value in (self.brightness, self.speed):
             if type(value) is not int or not 0 <= value <= 100:
@@ -29,13 +29,66 @@ class Scene:
         return bytes.fromhex(self.color[1:])
 
 
+@dataclass(frozen=True)
+class Effect:
+    keyboard: int
+    mouse: int
+    hint: str
+    hue_step: float = 0.0
+
+    @property
+    def automatic(self):
+        return self.mouse in (1, 2, 8)
+
+
+EFFECTS = {
+    "Solid": Effect(1, 4, "One steady color on both devices."),
+    "Breathe": Effect(2, 5, "A soft pulse on both devices."),
+    "Rainbow": Effect(3, 1, "A moving spectrum across the keys and mouse."),
+    "Spectrum": Effect(4, 2, "All lights drift through the color wheel together."),
+    "Spiral": Effect(5, 8, "A rotating vortex on the keys and a wave on the mouse."),
+    "Ripple": Effect(6, 5, "Typing sends rings across the keys. The mouse breathes."),
+    "Aurora": Effect(7, 3, "Folding curtains of light and a two-color mouse fade.", 0.25),
+    "Embers": Effect(8, 3, "Scattered sparks with a slow two-tone mouse glow.", 0.09),
+    "Sonar": Effect(9, 5, "Concentric echoes from the center. The mouse pulses."),
+    "Starfield": Effect(10, 3, "Pinpoints glint white. The mouse fades between two shades.", 0.13),
+    "Tideline": Effect(11, 3, "Diagonal swells and a two-color mouse fade.", 0.125),
+}
+
+PRESETS = {
+    "Hot pink": Scene(),
+    "Ice": Scene("#65DFFF"),
+    "Twilight": Scene("#AB81FF", 50, "Breathe"),
+    "Cyberpunk Neon": Scene("#FF00A8", 85),
+    "Northern lights": Scene("#00FF94", 85, "Aurora", 24),
+    "Orchid veil": Scene("#8145FF", 70, "Aurora", 12),
+    "Solar flare": Scene("#FF2804", 85, "Embers", 60),
+    "Firefly garden": Scene("#BAFF22", 55, "Embers", 19),
+    "Deep sonar": Scene("#00E5FF", 90, "Sonar", 35),
+    "Red alert": Scene("#FF1538", 80, "Sonar", 72),
+    "Perseid": Scene("#778CFF", 90, "Starfield", 32),
+    "Diamond dust": Scene("#C8F7FF", 65, "Starfield", 14),
+    "Lagoon": Scene("#00FFA3", 72, "Tideline", 27),
+    "Peach surf": Scene("#FF5045", 60, "Tideline", 18),
+    "Ink drops": Scene("#9966FF", 95, "Ripple", 52),
+    "Laser keys": Scene("#FF0085", 100, "Ripple", 88),
+    "Prism express": Scene("#FFFFFF", 80, "Rainbow", 67),
+    "Kaleidoscope": Scene("#FFFFFF", 74, "Spiral", 36),
+    "Slow spectrum": Scene("#FFFFFF", 48, "Spectrum", 10),
+    "Moonlit jade": Scene("#22FFB8", 38, "Breathe", 10),
+    "Late shift": Scene("#FF832A", 24),
+}
+
+
+def library(path: Path):
+    # Saved edits win, including a user-defined scene sharing a preset name.
+    saved = load(path)
+    return saved | {name: scene for name, scene in PRESETS.items() if name not in saved}
+
+
 def load(path: Path):
     if not path.exists():
-        return {
-            "Hot pink": Scene(),
-            "Ice": Scene("#65DFFF"),
-            "Twilight": Scene("#AB81FF", 50, "Breathe"),
-        }
+        return PRESETS.copy()
     data = json.loads(path.read_text())
     if not isinstance(data, dict) or not data:
         raise ValueError("Invalid profile file.")

@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .lighting import Scene
+from .lighting import EFFECTS, Scene
 
 # VID:PID plus vendor usage page, usage and application collection.
 INTERFACES = {
@@ -18,7 +18,12 @@ INTERFACES = {
 }
 
 
+V2 = bytes.fromhex("06 60 ff 09 48 a1 01")
+
+
 def identify(usb_id, descriptor):
+    if usb_id == "320F:504B" and descriptor.startswith(V2):
+        return "Keyboard"
     if usb_id in INTERFACES:
         name, prefix = INTERFACES[usb_id]
         if descriptor.startswith(prefix):
@@ -30,6 +35,10 @@ def identify(usb_id, descriptor):
 class Device:
     name: str
     node: Path | None
+    extended: bool = False
+
+    def supports(self, scene):
+        return self.name == "Mouse" or self.extended or EFFECTS[scene.effect].keyboard <= 2
 
     @property
     def status(self):
@@ -50,7 +59,7 @@ def discover(root=Path("/sys/class/hidraw")):
             descriptor = (device / "report_descriptor").read_bytes()
             found.setdefault(name, Device(name, None))
             if identify(usb_id, descriptor):
-                found[name] = Device(name, Path("/dev") / entry.name)
+                found[name] = Device(name, Path("/dev") / entry.name, descriptor.startswith(V2))
         except OSError:
             continue  # Device unplugged during enumeration.
     return found
@@ -60,10 +69,10 @@ def keyboard_report(scene: Scene):
     hue, saturation, value = colorsys.rgb_to_hsv(*(n / 255 for n in scene.rgb))
     # QMK maps saturation with a division by 256. Compensate at midtones.
     values = (
-        1 if scene.effect == "Solid" else 2,
+        EFFECTS[scene.effect].keyboard,
         round(hue * 255),
         max(0, round(saturation * 256) - 2) if saturation < 1 else 255,
-        round(value * 255 * scene.brightness / 100),
+        round((1 if EFFECTS[scene.effect].automatic else value) * 255 * scene.brightness / 100),
         round(scene.speed * 255 / 100),
     )
     return (b"GLW1" + bytes(values)).ljust(32, b"\0")
@@ -71,11 +80,26 @@ def keyboard_report(scene: Scene):
 
 def mouse_reports(scene: Scene):
     # Model O Wireless via cable. See OpenRGB SinowealthGMOWController.
-    solid = scene.effect == "Solid"
-    speed = 9 if solid else 20 - round(scene.speed * 19 / 100)
-    color = scene.rgb if any(scene.rgb) else b"\x01\x00\x00"
-    mode = bytes([0, 0, 0, 2, 5 if solid else 8, 2, 0, 1, 255, 4 if solid else 5, 0, speed]) + color
-    level = round(scene.brightness * 255 / 100) if any(scene.rgb) else 0
+
+    effect = EFFECTS[scene.effect]
+    code = effect.mouse
+    speed = 20 - round(scene.speed * 19 / 100)
+    if code == 4:
+        speed = 9
+    if code == 8:
+        speed *= 10
+    color = scene.rgb if any(scene.rgb) else bytes([1, 0, 0])
+    payload = color
+    if effect.automatic:
+        payload = bytes([255]) if code == 2 else b""
+    elif code == 3:
+        h, s, v = colorsys.rgb_to_hsv(*(n / 255 for n in color))
+        payload += bytes(
+            round(n * 255) for n in colorsys.hsv_to_rgb((h + effect.hue_step) % 1, s, v)
+        )
+    length = 5 + (len(payload) if code in (3, 5) else 0)
+    mode = bytes([0, 0, 0, 2, length, 2, 0, 1, 255, code, 0, speed]) + payload
+    level = round(scene.brightness * 255 / 100) if any(scene.rgb) or effect.automatic else 0
     brightness = bytes([0, 0, 0, 2, 2, 2, 2])
     return [
         packet.ljust(65, b"\0")
@@ -86,6 +110,8 @@ def mouse_reports(scene: Scene):
 def apply(device: Device, scene: Scene):
     if device.node is None or discover().get(device.name) != device:
         raise OSError("Device changed. Reconnect and try again.")
+    if not device.supports(scene):
+        raise OSError("Update the keyboard from Setup for this effect.")
     with device.node.open("r+b", buffering=0) as handle:
         fd = handle.fileno()
         # Recheck the open descriptor to avoid sending to a reused hidraw number.

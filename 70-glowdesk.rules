@@ -1,0 +1,8 @@
+# Restrict active-seat access to the vendor lighting interfaces.
+ACTION!="add|change", GOTO="glowdesk_end"
+SUBSYSTEM!="hidraw", GOTO="glowdesk_end"
+ATTRS{idVendor}=="320f", ATTRS{idProduct}=="504b", ATTRS{product}=="GMMK V2 96 ANSI", ENV{.GLOWDESK}="keyboard"
+ATTRS{idVendor}=="258a", ATTRS{idProduct}=="2011", ATTRS{product}=="Model O Wireless", ENV{.GLOWDESK}="mouse"
+ENV{.GLOWDESK}=="keyboard", ATTRS{bInterfaceNumber}=="01", TAG+="uaccess"
+ENV{.GLOWDESK}=="mouse", ATTRS{bInterfaceNumber}=="02", TAG+="uaccess"
+LABEL="glowdesk_end"
